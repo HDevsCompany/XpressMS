@@ -2,6 +2,7 @@
 // Cada mensaje del agente lleva su icono y su nombre (como el saludo), para que la conversación tenga personalidad.
 
 import { crear } from './dom.js';
+import { estiloDeOpcion, FLECHA } from './opciones_juno.js';
 
 const zona = document.getElementById('mensajes');
 
@@ -85,16 +86,42 @@ export function agregarSaludo(datosAgente, texto) {
 // Quita los botones rápidos anteriores (para que no se acumulen).
 export function limpiarOpciones() {
   zona.querySelectorAll('.opciones').forEach((caja) => caja.remove());
+  // Un carrusel de servicios que quedó sin elegir (la persona escribió en su lugar) se atenúa: ya no responde.
+  zona.querySelectorAll('.carrusel-sv:not(.hecho)').forEach((carrusel) => carrusel.classList.add('hecho', 'vencido'));
+}
+
+// Cuánto dura el llenado de color al pulsar un botón antes de enviar lo elegido (0 si la persona pidió menos movimiento).
+function pausaAlElegir() {
+  return window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 260;
 }
 
 // Muestra botones rápidos. "alElegir" recibe el texto del botón pulsado.
+// Cada botón entra uno tras otro; al pulsarlo se llena de color, los demás se atenúan y entonces se envía lo elegido.
 export function mostrarOpciones(opciones, alElegir) {
   if (!opciones || opciones.length === 0) return;
   const caja = crear('div', 'opciones');
-  opciones.forEach((texto) => {
-    const boton = crear('button', '', texto);
+  opciones.forEach((texto, posicion) => {
+    const estilo = estiloDeOpcion(texto);
+    // La salida discreta («Ahora no», «Volver») va en su propia línea, aparte de las opciones principales.
+    if (estilo && estilo.variante === 'atras' && posicion > 0) caja.appendChild(crear('span', 'op-salto'));
+    const boton = crear('button', 'op' + (estilo ? ' op-' + estilo.variante : ''));
     boton.type = 'button';
-    boton.addEventListener('click', () => alElegir(texto));
+    boton.style.setProperty('--i', posicion);
+    if (estilo) {
+      const insignia = crear('span', 'op-ins');
+      insignia.innerHTML = estilo.icono; // iconos fijos de opciones_juno.js, nunca texto de la persona
+      boton.appendChild(insignia);
+    }
+    boton.appendChild(crear('span', 'op-txt', texto));
+    const flecha = crear('span', 'op-flecha');
+    flecha.innerHTML = FLECHA;
+    boton.appendChild(flecha);
+    boton.addEventListener('click', () => {
+      if (caja.classList.contains('hecho')) return; // un solo clic: lo demás ya no responde
+      caja.classList.add('hecho');
+      boton.classList.add('elegida');
+      setTimeout(() => alElegir(texto), pausaAlElegir());
+    });
     caja.appendChild(boton);
   });
   agregar(caja);

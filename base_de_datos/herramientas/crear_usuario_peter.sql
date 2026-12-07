@@ -1,6 +1,7 @@
 -- crear_usuario_peter.sql
 -- Crea el usuario «peter» (Administrador) para el equipo de H&Devs.
---   Usuario: peter        Clave temporal: Peter12345678  (se guarda cifrada con Argon2; el sistema le pedirá cambiarla en su primer ingreso)
+--   Usuario: peter. La clave temporal se guarda cifrada con Argon2 y el sistema le pedirá cambiarla en su primer ingreso.
+--   Si no la recuerdas (o este archivo salió de tu equipo), genera otra con «cargo run -- restablecer-clave» o desde Panel -> Personal.
 -- El empleado lleva datos de prueba (PETER PRUEBA, documento ficticio 70000001): edítalos luego en Panel -> Personal.
 -- Es seguro ejecutarlo más de una vez: si «peter» ya existe, no hace nada.
 -- Ejecutar en el SQL Editor de Neon (base XpressMS), todo el archivo de una vez.

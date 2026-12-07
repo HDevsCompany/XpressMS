@@ -6,6 +6,8 @@
 //   - Cambia lo que se ve según haya o no un cliente reconocido (visitante: «Iniciar sesión»; cliente: avatar y su nombre).
 // No habla con el servidor.
 
+import { dejarAbrirHistorial } from './almacen.js';
+
 const cuerpo = document.body;
 const menu = document.getElementById('menu');
 const botonMenu = document.getElementById('boton-menu');
@@ -65,8 +67,9 @@ export function mostrarCliente(nombre) {
 
 // ---------- Conexión con el resto de la pantalla ----------
 // alElegir(mensaje): una acción rápida (o píldora) pidió enviarle ese mensaje a Juno.
-// alNueva(): «Nueva conversación».   alIngresar(): «Iniciar sesión».   alSalir(): «Cerrar sesión».
-export function iniciarMenu({ alElegir, alNueva, alIngresar, alSalir }) {
+// alNueva(): «Nueva conversación».   alHistorial(): «Mis conversaciones» (si la pantalla no lo da, se abre el lienzo y allí se muestra).
+// alIngresar(): «Iniciar sesión».   alSalir(): «Cerrar sesión».
+export function iniciarMenu({ alElegir, alNueva, alHistorial, alIngresar, alSalir }) {
   botonMenu.addEventListener('click', () => alternar(botonMenu));
   botonAvatar.addEventListener('click', () => alternar(botonAvatar));
   botonCerrar.addEventListener('click', () => cerrarMenu());
@@ -88,6 +91,16 @@ export function iniciarMenu({ alElegir, alNueva, alIngresar, alSalir }) {
   document.getElementById('menu-nueva').addEventListener('click', () => {
     cerrarMenu({ devolverFoco: false });
     alNueva();
+  });
+
+  document.getElementById('menu-historial').addEventListener('click', () => {
+    cerrarMenu({ devolverFoco: false });
+    if (alHistorial) {
+      alHistorial();
+    } else {
+      dejarAbrirHistorial();
+      location.assign('/chat');
+    }
   });
 
   const ingresar = () => {

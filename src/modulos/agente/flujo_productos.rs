@@ -27,7 +27,7 @@ use crate::modulos::catalogo::{apartados, repositorio};
 
 const VOLVER: &str = "Volver";
 const OPCIONES_CONFIRMAR: [&str; 3] = ["Confirmar apartado", "Cambiar cantidad", "Cancelar"];
-const OPCIONES_ANONIMO: [&str; 3] = ["Ya soy cliente", "Registrarme", "Solo estoy de paso"];
+const OPCIONES_ANONIMO: [&str; 3] = super::respuesta::IDENTIFICARSE;
 const OPCIONES_CANCELAR: [&str; 2] = ["Sí, cancelar", "No, mantenerlo"];
 // Cuántos apartados recientes se ofrecen cuando la persona tiene varios.
 const APARTADOS_RECIENTES: i64 = 5;
@@ -77,7 +77,7 @@ fn limpiar_producto(datos: &mut Datos) {
 
 fn salir(datos: &mut Datos) -> Paso {
     limpiar_producto(datos);
-    (r("Sin problema. ¿En qué te puedo ayudar?", &MENU), LIBRE)
+    (r("Sin problema. ¿En qué puedo ayudarte?", &MENU), LIBRE)
 }
 
 // "1", "2 unidades", "quiero 3": el primer número que aparece en el texto.
@@ -253,8 +253,7 @@ pub async fn iniciar_apartado(
     if conversacion.cliente.is_none() {
         return Ok((
             r(
-                "Para apartar un producto primero necesito registrarte: así recibes un código para recogerlo. \
-                 Si ya eres cliente, pulsa «Ya soy cliente» y te reconozco con tu documento.",
+                "Para apartar un producto necesito saber quién eres: así recibes un código para recogerlo.",
                 &OPCIONES_ANONIMO,
             ),
             LIBRE,
@@ -359,7 +358,7 @@ pub async fn paso_confirmar(
     };
     if quiere_cancelar(texto) && !normal.contains("cambiar") {
         limpiar_producto(datos);
-        return Ok((r("Sin problema, no aparté nada. ¿En qué te puedo ayudar?", &MENU), LIBRE));
+        return Ok((r("Sin problema, no aparté nada. ¿En qué puedo ayudarte?", &MENU), LIBRE));
     }
     let (Some(codigo), Some(cantidad)) = (datos.producto_elegido.clone(), datos.apartar_cantidad) else {
         return mostrar_categorias(pool, datos).await;
@@ -377,12 +376,13 @@ pub async fn paso_confirmar(
             APARTAR_CONFIRMAR,
         ));
     }
-    crear_apartado(pool, datos, &cliente, &producto, cantidad).await
+    crear_apartado(pool, &conversacion.codigo, datos, &cliente, &producto, cantidad).await
 }
 
 // Guarda el apartado. Se vuelve a revisar el stock en el servidor: pudo agotarse mientras la persona decidía.
 async fn crear_apartado(
     pool: &PgPool,
+    conversacion: &str,
     datos: &mut Datos,
     cliente: &str,
     producto: &Producto,
@@ -400,6 +400,7 @@ async fn crear_apartado(
             }
         }
         ResultadoApartado::Creado(codigo) => {
+            super::repositorio::marcar_resultado(pool, conversacion, "apartado").await?; // indicador: la conversación terminó en un apartado
             limpiar_producto(datos);
             match apartados::obtener_de_cliente(pool, &codigo, cliente).await? {
                 Some(apartado) => {
@@ -458,10 +459,10 @@ fn tarjeta_de_apartado(apartado: &Apartado) -> Componente {
 fn opciones_de_apartado(datos: &mut Datos, apartado: &Apartado) -> Vec<&'static str> {
     if apartados::esta_pendiente(&apartado.estado_codigo) {
         datos.apartado_en_vista = Some(apartado.codigo.clone());
-        vec!["Cancelar mi apartado", "Ver productos"]
+        vec!["Cancelar mi apartado", "Ver catálogo"]
     } else {
         datos.apartado_en_vista = None;
-        vec!["Ver productos", "Ver servicios"]
+        vec!["Ver catálogo", "Ver servicios"]
     }
 }
 
@@ -478,8 +479,7 @@ pub async fn ver_apartados(
     let Some(cliente) = conversacion.cliente.clone() else {
         return Ok((
             r(
-                "Para consultar tus apartados primero necesito saber quién eres. \
-                 Si ya eres cliente, pulsa «Ya soy cliente» y te reconozco con tu documento.",
+                "Para consultar tus apartados necesito saber quién eres: así te muestro solo lo tuyo.",
                 &OPCIONES_ANONIMO,
             ),
             LIBRE,
@@ -491,7 +491,7 @@ pub async fn ver_apartados(
         0 => Ok((
             r(
                 "Todavía no tienes productos apartados. ¿Quieres ver nuestros productos?",
-                &["Ver productos", "Ver servicios"],
+                &["Ver catálogo", "Ver servicios"],
             ),
             LIBRE,
         )),

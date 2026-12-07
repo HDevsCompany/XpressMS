@@ -378,3 +378,51 @@ pub async fn entregar_apartado(
     .await?;
     Ok(resultado.rows_affected() > 0)
 }
+
+// El personal entrega todo un pedido (todos sus apartados que sigan pendientes). El stock ya estaba descontado.
+// Devuelve cuántos apartados se entregaron (0 si el pedido no existe o ya no tiene pendientes).
+pub async fn entregar_pedido(pool: &PgPool, pedido: &str, usuario: &str) -> Result<u64, sqlx::Error> {
+    let resultado = sqlx::query(
+        "update Catalogo.Reservas \
+         set ReservasEstadoReserva = $3, ReservasUsuario = $2, ReservasFechaActualizacion = now() \
+         where ReservasPedido = $1 and ReservasEstadoReserva = $4",
+    )
+    .bind(pedido)
+    .bind(usuario)
+    .bind(ENTREGADO)
+    .bind(PENDIENTE)
+    .execute(pool)
+    .await?;
+    Ok(resultado.rows_affected())
+}
+
+// El personal cancela todo un pedido: sus apartados pendientes se cancelan y cada producto recupera sus unidades,
+// todo en una transacción. Devuelve cuántos apartados se cancelaron (0 si no había pendientes).
+pub async fn cancelar_pedido(pool: &PgPool, pedido: &str, usuario: &str) -> Result<u64, sqlx::Error> {
+    let mut tx = pool.begin().await?;
+    let cancelados: Vec<(String, i32)> = sqlx::query_as(
+        "update Catalogo.Reservas \
+         set ReservasEstadoReserva = $3, ReservasUsuario = $2, ReservasFechaActualizacion = now() \
+         where ReservasPedido = $1 and ReservasEstadoReserva = $4 \
+         returning ReservasProducto::text, ReservasCantidad",
+    )
+    .bind(pedido)
+    .bind(usuario)
+    .bind(CANCELADO)
+    .bind(PENDIENTE)
+    .fetch_all(&mut *tx)
+    .await?;
+    for (producto, cantidad) in &cancelados {
+        sqlx::query(
+            "update Catalogo.Productos \
+             set ProductosStock = ProductosStock + $2, ProductosFechaActualizacion = now() \
+             where ProductosCodigo = $1",
+        )
+        .bind(producto)
+        .bind(*cantidad)
+        .execute(&mut *tx)
+        .await?;
+    }
+    tx.commit().await?;
+    Ok(cancelados.len() as u64)
+}

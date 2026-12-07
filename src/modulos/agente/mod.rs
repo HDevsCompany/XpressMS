@@ -1,5 +1,6 @@
 // Módulo del agente conversacional. Cada archivo tiene un trabajo:
 pub mod flujo;           // registro de clientes y conversación libre: qué responde el agente en cada paso
+pub mod flujo_atencion; // datos de la tienda, «hablar con una persona» y la valoración de la atención (indicadores)
 pub mod flujo_carrito;   // carrito de la tienda: añadir, quitar, cambiar cantidades y apartar todo en un solo pedido
 pub mod flujo_catalogo;  // catálogo público: la vitrina de productos que Juno filtra (por categoría, precio o palabras)
 pub mod flujo_citas;     // citas y seguimiento: elegir día y hora, confirmar, ver la orden, cancelar

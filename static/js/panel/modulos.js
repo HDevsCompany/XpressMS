@@ -28,6 +28,24 @@ export const MODULOS = [
     roles: ['ADM', 'VEN'],
   },
   {
+    titulo: 'Conversaciones',
+    descripcion: 'Lee las conversaciones con Juno y atiende a quienes pidieron hablar con una persona del equipo.',
+    ruta: '/panel/conversaciones',
+    roles: ['ADM', 'VEN'],
+  },
+  {
+    titulo: 'Clientes',
+    descripcion: 'Consulta los clientes registrados con Juno: documento, celular, órdenes y apartados.',
+    ruta: '/panel/clientes',
+    roles: ['ADM', 'VEN'],
+  },
+  {
+    titulo: 'Indicadores',
+    descripcion: 'Mide el proyecto: tiempo de respuesta, atención sin intervención humana, satisfacción y conversión.',
+    ruta: '/panel/indicadores',
+    roles: ['ADM'],
+  },
+  {
     titulo: 'Personal y usuarios',
     descripcion: 'Da de alta a técnicos y vendedores, asigna sus roles, restablece claves y da de baja cuentas.',
     ruta: '/panel/personal',

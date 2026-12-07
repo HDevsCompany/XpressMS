@@ -367,3 +367,18 @@ button.boton-peligro.lleno {
   font-size: 0.85rem;
   font-weight: 600;
 }
+
+/* Editor de la ficha de un producto (características e imágenes) */
+.dialogo-ancho { width: min(720px, 94vw); }
+.ficha-lista { display: grid; gap: 0.5rem; margin-bottom: 0.6rem; }
+.ficha-fila {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)) auto;
+  gap: 0.4rem;
+  align-items: center;
+}
+.ficha-fila input, .ficha-fila select { min-width: 0; width: 100%; }
+.ficha-controles { display: flex; gap: 0.25rem; }
+@media (max-width: 560px) {
+  .ficha-fila { grid-template-columns: 1fr; padding-bottom: 0.5rem; border-bottom: 1px solid rgba(128, 128, 128, 0.3); }
+}

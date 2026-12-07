@@ -97,8 +97,9 @@ export const conversarJunoServicios = (cuerpo) => protegido(enviar('POST', '/pan
 // ---------- Órdenes de servicio (Administrador y Técnico) ----------
 // El Administrador ve todas las órdenes; el Técnico, solo las asignadas a él (lo decide el servidor).
 // Una orden: { codigo, cliente, telefono, servicio, equipo, problema, fecha_cita, estado_codigo, estado_nombre,
-//              tecnico_codigo, tecnico_nombre }.
-// El detalle trae { orden, historial: [{ estado, fecha, usuario, nota }], siguientes: [{ codigo, nombre }] }.
+//              tecnico_codigo, tecnico_nombre, diagnostico, costo ("120.00" o null) }.
+// El detalle trae { orden, historial: [{ estado, fecha, usuario, nota }], siguientes: [{ codigo, nombre }],
+//                   avisos: [{ estado, fecha, enviado, detalle }] } (avisos = los SMS enviados al cliente).
 export const listarOrdenes = () => protegido(enviar('GET', '/panel/api/ordenes'));
 export const detalleOrden = (codigo) =>
   protegido(enviar('GET', '/panel/api/ordenes/' + encodeURIComponent(codigo)));
@@ -110,6 +111,15 @@ export const asignarTecnico = (codigo, tecnico) =>
 // "estado" es el código del nuevo estado; "nota" es opcional.
 export const cambiarEstadoOrden = (codigo, estado, nota) =>
   protegido(enviar('PUT', '/panel/api/ordenes/' + encodeURIComponent(codigo) + '/estado', { estado, nota: nota || null }));
+
+// Guarda el diagnóstico y el costo de la orden; un valor vacío lo borra. "costo" se envía como texto ("120" o "120.50").
+export const guardarDiagnosticoOrden = (codigo, diagnostico, costo) =>
+  protegido(
+    enviar('PUT', '/panel/api/ordenes/' + encodeURIComponent(codigo) + '/diagnostico', {
+      diagnostico: diagnostico || null,
+      costo: costo || null,
+    }),
+  );
 
 // ---------- Productos, categorías y apartados (Administrador y Vendedor) ----------
 // Categoría: { codigo, nombre, productos } (productos = cuántos activos tiene).
@@ -130,11 +140,24 @@ export const actualizarProducto = (codigo, datos) =>
 export const eliminarProducto = (codigo) =>
   protegido(enviar('DELETE', '/panel/api/productos/' + encodeURIComponent(codigo)));
 
+// La ficha de un producto: { caracteristicas: [{ grupo, titulo, valor, icono }], imagenes: [{ etiqueta, url }] }.
+// Se guarda completa: lo que no se envía, se borra.
+export const fichaProducto = (codigo) =>
+  protegido(enviar('GET', '/panel/api/productos/' + encodeURIComponent(codigo) + '/ficha'));
+export const guardarFichaProducto = (codigo, ficha) =>
+  protegido(enviar('PUT', '/panel/api/productos/' + encodeURIComponent(codigo) + '/ficha', ficha));
+
 export const listarApartados = () => protegido(enviar('GET', '/panel/api/apartados'));
 export const entregarApartado = (codigo) =>
   protegido(enviar('POST', '/panel/api/apartados/' + encodeURIComponent(codigo) + '/entregar'));
 export const cancelarApartado = (codigo) =>
   protegido(enviar('POST', '/panel/api/apartados/' + encodeURIComponent(codigo) + '/cancelar'));
+
+// Acciones sobre todo un pedido (carrito) con su código de retiro: afectan a todos sus apartados pendientes.
+export const entregarPedido = (pedido) =>
+  protegido(enviar('POST', '/panel/api/pedidos/' + encodeURIComponent(pedido) + '/entregar'));
+export const cancelarPedido = (pedido) =>
+  protegido(enviar('POST', '/panel/api/pedidos/' + encodeURIComponent(pedido) + '/cancelar'));
 
 // ---------- Personal (solo Administrador) ----------
 // "datos" del alta: { tipo_documento, numero_documento, paterno, materno, nombres, telefono, correo, usuario, roles }.
@@ -148,3 +171,36 @@ export const restablecerClavePersonal = (codigo) =>
   protegido(enviar('POST', '/panel/api/personal/' + encodeURIComponent(codigo) + '/restablecer-clave'));
 export const eliminarPersonal = (codigo) =>
   protegido(enviar('DELETE', '/panel/api/personal/' + encodeURIComponent(codigo)));
+
+// ---------- Atención de Juno: indicadores, conversaciones, clientes y tablero ----------
+// Indicadores (solo Administrador): { desde, hasta, conversaciones, tiempo_respuesta_seg, sin_intervencion_pct, nota_media,
+//   satisfaccion_pct, conversion_pct, citas, apartados, registros, consultas, derivadas, abandonadas, notas: [{ nota, total }],
+//   dias: [{ dia, total, convertidas }], ... }. "desde" y "hasta" son opcionales (AAAA-MM-DD).
+export function obtenerIndicadores(desde, hasta) {
+  const parametros = new URLSearchParams();
+  if (desde) parametros.set('desde', desde);
+  if (hasta) parametros.set('hasta', hasta);
+  const texto = parametros.toString();
+  return protegido(enviar('GET', '/panel/api/indicadores' + (texto ? '?' + texto : '')));
+}
+
+// Conversaciones (Administrador y Vendedor). "filtro" es 'pendientes' (piden una persona y siguen sin atender) o vacío (todas).
+export function listarConversaciones(filtro, buscar) {
+  const parametros = new URLSearchParams();
+  if (filtro) parametros.set('filtro', filtro);
+  if (buscar) parametros.set('q', buscar);
+  const texto = parametros.toString();
+  return protegido(enviar('GET', '/panel/api/conversaciones' + (texto ? '?' + texto : '')));
+}
+export const mensajesDeConversacion = (codigo) =>
+  protegido(enviar('GET', '/panel/api/conversaciones/' + encodeURIComponent(codigo)));
+export const atenderConversacion = (codigo) =>
+  protegido(enviar('POST', '/panel/api/conversaciones/' + encodeURIComponent(codigo) + '/atender'));
+
+// Clientes registrados (Administrador y Vendedor).
+export function listarClientes(buscar) {
+  return protegido(enviar('GET', '/panel/api/clientes' + (buscar ? '?q=' + encodeURIComponent(buscar) : '')));
+}
+
+// El tablero de inicio: cada rol recibe solo lo que puede ver (lo demás llega como null).
+export const obtenerResumen = () => enviar('GET', '/panel/api/resumen');

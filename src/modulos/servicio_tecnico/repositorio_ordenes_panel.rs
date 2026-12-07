@@ -5,8 +5,9 @@
 use sqlx::PgPool;
 
 use super::estados::{CANCELADA, ENTREGADO};
-use super::modelo::{HistorialPanel, OrdenPanel, TecnicoOpcion};
+use super::modelo::{AvisoPanel, HistorialPanel, OrdenPanel, TecnicoOpcion};
 use super::repositorio_ordenes::registrar_historial;
+use crate::modulos::comun::codigos::generar_codigo;
 use crate::modulos::acceso::personal::roles::ROL_TECNICO;
 
 // El SELECT común de una orden del panel (con cliente, servicio, equipo, estado y técnico).
@@ -21,7 +22,8 @@ macro_rules! select_orden {
            to_char(o.OrdenesFechaCita at time zone 'America/Lima', 'YYYY-MM-DD HH24:MI') as fecha_cita, \
            o.OrdenesEstadoOrden::text as estado_codigo, e.EstadosOrdenNombre as estado_nombre, \
            o.OrdenesTecnico::text as tecnico_codigo, \
-           (emp.EmpleadosNombres || ' ' || emp.EmpleadosPaterno) as tecnico_nombre \
+           (emp.EmpleadosNombres || ' ' || emp.EmpleadosPaterno) as tecnico_nombre, \
+           o.OrdenesDiagnostico as diagnostico, o.OrdenesCosto::text as costo \
     from ServicioTecnico.Ordenes o \
     join Acceso.Clientes c on c.ClientesCodigo = o.OrdenesCliente \
     join ServicioTecnico.Servicios s on s.ServiciosCodigo = o.OrdenesServicio \
@@ -153,4 +155,67 @@ pub async fn cambiar_estado(
     registrar_historial(&mut *tx, codigo, nuevo, Some(usuario), nota).await?;
     tx.commit().await?;
     Ok(true)
+}
+
+// Guarda el diagnóstico y el costo de una orden que sigue en curso (None = borrar ese dato).
+// "costo" ya viene normalizado ("120.00"). Devuelve false si la orden no existe o ya terminó.
+pub async fn guardar_diagnostico(
+    pool: &PgPool,
+    codigo: &str,
+    diagnostico: Option<&str>,
+    costo: Option<&str>,
+) -> Result<bool, sqlx::Error> {
+    let resultado = sqlx::query(
+        "update ServicioTecnico.Ordenes \
+         set OrdenesDiagnostico = $2, OrdenesCosto = $3::text::numeric, OrdenesFechaActualizacion = now() \
+         where OrdenesCodigo = $1 and OrdenesEstadoOrden not in ($4, $5)",
+    )
+    .bind(codigo)
+    .bind(diagnostico)
+    .bind(costo)
+    .bind(ENTREGADO)
+    .bind(CANCELADA)
+    .execute(pool)
+    .await?;
+    Ok(resultado.rows_affected() > 0)
+}
+
+// Deja constancia de un aviso por SMS (enviado o fallido). Nunca debe romper el cambio de estado:
+// quien lo llama ignora el error.
+pub async fn registrar_aviso(
+    pool: &PgPool,
+    orden: &str,
+    estado: &str,
+    enviado: bool,
+    detalle: Option<&str>,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "insert into ServicioTecnico.OrdenesAvisos \
+            (OrdenesAvisosCodigo, OrdenesAvisosOrden, OrdenesAvisosEstadoOrden, OrdenesAvisosEnviado, OrdenesAvisosDetalle) \
+         values ($1, $2, $3, $4, $5)",
+    )
+    .bind(generar_codigo())
+    .bind(orden)
+    .bind(estado)
+    .bind(if enviado { "S" } else { "N" })
+    .bind(detalle)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+// Los avisos por SMS de una orden, del más antiguo al más reciente.
+pub async fn avisos_de_orden(pool: &PgPool, orden: &str) -> Result<Vec<AvisoPanel>, sqlx::Error> {
+    sqlx::query_as::<_, AvisoPanel>(
+        "select e.EstadosOrdenNombre as estado, \
+                to_char(a.OrdenesAvisosFecha at time zone 'America/Lima', 'DD/MM/YYYY HH24:MI') as fecha, \
+                (a.OrdenesAvisosEnviado = 'S') as enviado, a.OrdenesAvisosDetalle as detalle \
+         from ServicioTecnico.OrdenesAvisos a \
+         join ServicioTecnico.EstadosOrden e on e.EstadosOrdenCodigo = a.OrdenesAvisosEstadoOrden \
+         where a.OrdenesAvisosOrden = $1 \
+         order by a.OrdenesAvisosFecha",
+    )
+    .bind(orden)
+    .fetch_all(pool)
+    .await
 }

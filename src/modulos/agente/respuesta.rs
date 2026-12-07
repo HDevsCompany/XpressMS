@@ -2,8 +2,11 @@
 
 use super::modelo::Componente;
 
-// Botones del menú principal.
-pub const MENU: [&str; 3] = ["Ver servicios", "Agendar una cita", "Ver productos"];
+// Botones del menú principal: los mismos para quien solo mira y para quien ya es cliente.
+pub const MENU: [&str; 3] = ["Solicitar un servicio", "Agendar una cita", "Ver catálogo"];
+
+// Botones de cuando Juno necesita saber quién es la persona. «Ahora no» es la salida discreta (se ve aparte, en rojo suave).
+pub const IDENTIFICARSE: [&str; 3] = ["Ya soy cliente", "Registrarme", "Ahora no"];
 
 // Lo que el agente responde: un texto y, opcionalmente, botones rápidos, un elemento visual especial
 // (casilla de términos, credencial, tarjeta de servicio) y un aviso de espera para el próximo mensaje.

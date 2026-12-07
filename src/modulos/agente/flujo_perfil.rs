@@ -34,7 +34,7 @@ use crate::modulos::perfil::rutas::{MAX_DIRECCIONES, MAX_PERSONAS};
 
 const CANCELAR: &str = "Cancelar";
 const VOLVER: &str = "Volver";
-const OPCIONES_ANONIMO: [&str; 3] = ["Ya soy cliente", "Registrarme", "Solo estoy de paso"];
+const OPCIONES_ANONIMO: [&str; 3] = super::respuesta::IDENTIFICARSE;
 
 const ANADIR_DIRECCION: &str = "Añadir dirección";
 const HACER_PRINCIPAL: &str = "Hacer principal";
@@ -77,7 +77,7 @@ fn es_cancelar(texto: &str) -> bool {
 fn pedir_identificarse() -> Paso {
     (
         r(
-            "Para eso necesito saber quién eres. ¿Ya eres cliente o quieres registrarte?",
+            "Para eso necesito saber quién eres: ¿ya eres cliente o quieres registrarte?",
             &OPCIONES_ANONIMO,
         ),
         LIBRE,
@@ -99,7 +99,7 @@ fn limpiar(datos: &mut Datos) {
 
 fn salir(datos: &mut Datos) -> Paso {
     limpiar(datos);
-    (r("Sin problema. ¿En qué te puedo ayudar?", &MENU), LIBRE)
+    (r("Sin problema. ¿En qué puedo ayudarte?", &MENU), LIBRE)
 }
 
 // Los nombres como botones. Si dos se llaman igual, el segundo lleva (2), el tercero (3)...

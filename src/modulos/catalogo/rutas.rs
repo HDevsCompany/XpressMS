@@ -13,6 +13,10 @@
 //   GET    /panel/api/apartados                lista de apartados (los vencidos se actualizan al consultar)
 //   POST   /panel/api/apartados/{codigo}/entregar   el cliente recogió y pagó
 //   POST   /panel/api/apartados/{codigo}/cancelar   se cancela y el stock vuelve
+//   POST   /panel/api/pedidos/{pedido}/entregar      entrega todos los apartados pendientes de un pedido (código de retiro)
+//   POST   /panel/api/pedidos/{pedido}/cancelar      cancela todo el pedido y el stock vuelve
+//   GET    /panel/api/productos/{codigo}/ficha       características e imágenes del producto, para editarlas
+//   PUT    /panel/api/productos/{codigo}/ficha       las guarda completas { caracteristicas, imagenes }
 
 use axum::{
     extract::{Path, State},
@@ -23,12 +27,12 @@ use axum::{
 };
 use sqlx::PgPool;
 
-use super::modelo::{EntradaCategoria, EntradaProducto};
+use super::modelo::{EntradaCategoria, EntradaProducto, FichaPanel};
 use super::{apartados, gestion, repositorio, repositorio_gestion};
 use crate::modulos::acceso::personal::modelo::UsuarioActual;
 use crate::modulos::acceso::personal::roles::{ROL_ADMIN, ROL_VENDEDOR};
 use crate::modulos::acceso::personal::sesion::{exigir_rol, PersonalAutenticado};
-use crate::modulos::servicio_tecnico::rutas::{error_interno, responder};
+use crate::modulos::servicio_tecnico::rutas::{con_mensaje, error_interno, responder};
 
 pub fn rutas() -> Router<PgPool> {
     Router::new()
@@ -42,6 +46,12 @@ pub fn rutas() -> Router<PgPool> {
             "/panel/api/productos/{codigo}",
             put(actualizar_producto).delete(eliminar_producto),
         )
+        .route(
+            "/panel/api/productos/{codigo}/ficha",
+            get(obtener_ficha).put(guardar_ficha),
+        )
+        .route("/panel/api/pedidos/{pedido}/entregar", post(entregar_pedido))
+        .route("/panel/api/pedidos/{pedido}/cancelar", post(cancelar_pedido))
         .route("/panel/api/apartados", get(listar_apartados))
         .route("/panel/api/apartados/{codigo}/entregar", post(entregar_apartado))
         .route("/panel/api/apartados/{codigo}/cancelar", post(cancelar_apartado))
@@ -195,6 +205,63 @@ async fn cancelar_apartado(
     }
     responder(
         apartados::cancelar(&pool, &usuario.codigo, &codigo).await,
+        StatusCode::NO_CONTENT,
+    )
+}
+
+// ---------- Ficha del producto y pedidos completos ----------
+
+async fn obtener_ficha(
+    State(pool): State<PgPool>,
+    PersonalAutenticado(usuario): PersonalAutenticado,
+    Path(codigo): Path<String>,
+) -> Response {
+    if let Err(rechazo) = solo_ventas(&usuario) {
+        return rechazo;
+    }
+    match gestion::obtener_ficha(&pool, &codigo).await {
+        Ok(Some(ficha)) => ([(header::CACHE_CONTROL, "no-store")], Json(ficha)).into_response(),
+        Ok(None) => con_mensaje(StatusCode::NOT_FOUND, "Ese producto ya no existe.".to_string()),
+        Err(error) => error_interno(error),
+    }
+}
+
+async fn guardar_ficha(
+    State(pool): State<PgPool>,
+    PersonalAutenticado(usuario): PersonalAutenticado,
+    Path(codigo): Path<String>,
+    Json(entrada): Json<FichaPanel>,
+) -> Response {
+    if let Err(rechazo) = solo_ventas(&usuario) {
+        return rechazo;
+    }
+    responder(gestion::guardar_ficha(&pool, &codigo, entrada).await, StatusCode::NO_CONTENT)
+}
+
+async fn entregar_pedido(
+    State(pool): State<PgPool>,
+    PersonalAutenticado(usuario): PersonalAutenticado,
+    Path(pedido): Path<String>,
+) -> Response {
+    if let Err(rechazo) = solo_ventas(&usuario) {
+        return rechazo;
+    }
+    responder(
+        apartados::entregar_pedido(&pool, &usuario.codigo, &pedido).await,
+        StatusCode::NO_CONTENT,
+    )
+}
+
+async fn cancelar_pedido(
+    State(pool): State<PgPool>,
+    PersonalAutenticado(usuario): PersonalAutenticado,
+    Path(pedido): Path<String>,
+) -> Response {
+    if let Err(rechazo) = solo_ventas(&usuario) {
+        return rechazo;
+    }
+    responder(
+        apartados::cancelar_pedido(&pool, &usuario.codigo, &pedido).await,
         StatusCode::NO_CONTENT,
     )
 }

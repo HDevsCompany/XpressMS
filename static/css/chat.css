@@ -59,32 +59,563 @@
   border-bottom-right-radius: 4px;
 }
 
-/* Botones rápidos que sugiere el agente. */
+/* Botones rápidos que sugiere el agente: píldoras con insignia. Al pulsarlas se llenan de color, con una flecha, y las demás se atenúan.
+   El color de cada una sale de su variante (.op-servicio, .op-cita, .op-producto); sin variante usan el azul de la plataforma. */
 .opciones {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 10px;
   align-self: flex-start;
-  animation: entrar 0.25s ease;
 }
 
-.opciones button {
-  border: 1px solid var(--azul);
-  background: var(--superficie);
-  color: var(--azul);
+.opciones .op {
+  --op-color: var(--azul);
+  --op-insignia: var(--azul-claro);
+  --op-relleno: linear-gradient(100deg, var(--azul-oscuro), var(--azul));
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 46px;
+  padding: 0 18px;
+  border: 1px solid var(--azul-claro);
   border-radius: 999px;
-  padding: 6px 14px;
+  background: var(--superficie);
+  color: #1e293b;
+  font-size: 0.95rem;
+  font-weight: 700;
   cursor: pointer;
-  font-size: 0.9rem;
-  transition: background var(--transicion), transform var(--transicion);
+  overflow: hidden;
+  box-shadow: 0 1px 2px rgba(29, 78, 216, 0.08), 0 4px 12px rgba(29, 78, 216, 0.06);
+  animation: op-entra 0.35s cubic-bezier(0.22, 0.8, 0.3, 1) backwards;
+  animation-delay: calc(var(--i, 0) * 70ms);
+  transition: transform 0.22s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.22s ease, color 0.18s ease, opacity 0.25s ease,
+    border-color 0.18s ease;
 }
 
-.opciones button:hover {
-  background: var(--azul-claro);
+.opciones .op.op-servicio {
+  --op-color: #1d4ed8;
+  --op-insignia: #e7efff;
+  --op-relleno: linear-gradient(100deg, #1e40af, #3b82f6);
 }
 
-.opciones button:active {
+.opciones .op.op-cita {
+  --op-color: #7c3aed;
+  --op-insignia: #f0e8ff;
+  --op-relleno: linear-gradient(100deg, #6d28d9, #a855f7);
+}
+
+.opciones .op.op-producto {
+  --op-color: #d97706;
+  --op-insignia: #fff0d6;
+  --op-relleno: linear-gradient(100deg, #c2410c, #f59e0b);
+}
+
+/* Para identificarse: «Ya soy cliente» (azul) y «Registrarme» (verde). */
+.opciones .op.op-cliente {
+  --op-color: #1d4ed8;
+  --op-insignia: #e7efff;
+  --op-relleno: linear-gradient(100deg, #1e40af, #3b82f6);
+}
+
+.opciones .op.op-registro {
+  --op-color: #15803d;
+  --op-insignia: #dcfce7;
+  --op-relleno: linear-gradient(100deg, #15803d, #22c55e);
+}
+
+/* La salida discreta («Ahora no», «Volver»): más pequeña, aparte y en rojo suave. */
+.opciones .op-salto {
+  flex-basis: 100%;
+  height: 0;
+  margin-top: -10px; /* el espacio entre filas ya lo da el gap */
+}
+
+.opciones .op.op-atras {
+  --op-color: #b91c1c;
+  --op-insignia: transparent;
+  --op-relleno: linear-gradient(100deg, #b91c1c, #ef4444);
+  min-height: 36px;
+  padding: 0 16px 0 8px;
+  gap: 4px;
+  font-size: 0.85rem;
+  background: #fff5f5;
+  border-color: #fecaca;
+  color: #b91c1c;
+  box-shadow: none;
+}
+
+.opciones .op.op-atras:has(.op-ins) {
+  padding-left: 8px;
+}
+
+.opciones .op.op-atras .op-ins {
+  width: 20px;
+  height: 20px;
+}
+
+.opciones .op.op-atras .op-ins svg {
+  width: 16px;
+  height: 16px;
+  stroke-width: 2.6;
+}
+
+.opciones .op.op-atras .op-flecha {
+  display: none;
+}
+
+/* Con insignia, el padding izquierdo es menor para que el círculo quede casi al borde. */
+.opciones .op:has(.op-ins) {
+  padding-left: 8px;
+}
+
+/* El color que se llena desde la izquierda. */
+.opciones .op::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: var(--op-relleno);
+  transform: scaleX(0);
+  transform-origin: left center;
+  transition: transform 0.26s cubic-bezier(0.22, 0.8, 0.3, 1);
+}
+
+.opciones .op > * {
+  position: relative;
+}
+
+.opciones .op-ins {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--op-insignia);
+  color: var(--op-color);
+  transition: background 0.2s ease, transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.opciones .op-ins svg {
+  width: 18px;
+  height: 18px;
+}
+
+.opciones .op-flecha {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  margin-left: -2px;
+  opacity: 0;
+  transform: translateX(-8px);
+  transition: opacity 0.2s ease, transform 0.26s ease;
+}
+
+.opciones .op-flecha svg {
+  width: 14px;
+  height: 14px;
+}
+
+/* Al pasar el cursor (solo con mouse), al pulsar y cuando ya fue la elegida. */
+.opciones .op:active,
+.opciones .op.elegida {
+  transform: scale(1.045);
+  color: #fff;
+  border-color: transparent;
+  box-shadow: 0 10px 22px rgba(29, 78, 216, 0.28);
+}
+
+.opciones .op:active::before,
+.opciones .op.elegida::before {
+  transform: scaleX(1);
+}
+
+.opciones .op:active .op-ins,
+.opciones .op.elegida .op-ins {
+  background: #fff;
+  transform: rotate(-14deg) scale(1.08);
+}
+
+.opciones .op:active .op-flecha,
+.opciones .op.elegida .op-flecha {
+  opacity: 1;
+  transform: translateX(0);
+}
+
+@media (hover: hover) {
+  .opciones:not(.hecho) .op:hover {
+    transform: scale(1.045);
+    color: #fff;
+    border-color: transparent;
+    box-shadow: 0 10px 22px rgba(29, 78, 216, 0.28);
+  }
+
+  .opciones:not(.hecho) .op:hover::before {
+    transform: scaleX(1);
+  }
+
+  .opciones:not(.hecho) .op:hover .op-ins {
+    background: #fff;
+    transform: rotate(-14deg) scale(1.08);
+  }
+
+  .opciones:not(.hecho) .op:hover .op-flecha {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+/* En «Ahora no» el icono no se vuelve una insignia blanca: solo se pone blanco sobre el rojo. */
+.opciones .op.op-atras:active .op-ins,
+.opciones .op.op-atras.elegida .op-ins {
+  background: transparent;
+  color: #fff;
+  transform: none;
+}
+
+@media (hover: hover) {
+  .opciones:not(.hecho) .op.op-atras:hover .op-ins {
+    background: transparent;
+    color: #fff;
+    transform: none;
+  }
+}
+
+/* Ya eligió: las demás se atenúan mientras Juno responde. */
+.opciones.hecho .op:not(.elegida) {
+  opacity: 0.5;
+  pointer-events: none;
+}
+
+/* ---------- Carrusel de servicios (static/js/componentes/carrusel_servicios.js) ---------- */
+/* Las fichas se deslizan hacia el lado; cada una trae su imagen, el tiempo, el precio y el botón. */
+.carrusel-sv {
+  position: relative;
+  align-self: flex-start;
+  width: 100%;
+  animation: entrar 0.3s ease;
+}
+
+.cs-pista {
+  display: flex;
+  gap: 10px;
+  overflow-x: auto;
+  padding: 12px 10px 18px; /* aire alrededor: deja subir la ficha elegida y respirar su sombra sin cortarlas */
+  margin: -8px -10px -4px;
+  scroll-snap-type: x mandatory;
+  scroll-padding: 0 10px;
+  scroll-behavior: smooth;
+  scrollbar-width: none;
+  overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+.cs-pista::-webkit-scrollbar {
+  display: none;
+}
+
+.cs-pista:focus-visible {
+  outline: 3px solid var(--azul-claro);
+  outline-offset: 2px;
+  border-radius: 18px;
+}
+
+.cs-ficha {
+  flex: none;
+  width: 172px;
+  display: flex;
+  flex-direction: column;
+  scroll-snap-align: start;
+  background: var(--superficie);
+  border: 1px solid var(--azul-claro);
+  border-radius: 18px;
+  overflow: hidden;
+  box-shadow: 0 1px 2px rgba(29, 78, 216, 0.08), 0 4px 12px rgba(29, 78, 216, 0.06);
+  animation: op-entra 0.35s cubic-bezier(0.22, 0.8, 0.3, 1) backwards;
+  animation-delay: calc(var(--i, 0) * 70ms);
+  transition: transform 0.22s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.22s ease, opacity 0.25s ease, border-color 0.18s ease;
+}
+
+.cs-foto {
+  position: relative;
+  height: 96px;
+  overflow: hidden;
+}
+
+.cs-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.carrusel-sv .cs-foto .lz-prod-arte {
+  position: absolute;
+  inset: auto;
+  left: 18%;
+  top: 20%;
+  width: 64%;
+  height: 72%;
+  stroke: none;
+}
+
+.cs-tiempo {
+  position: absolute;
+  right: 8px;
+  top: 8px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px 3px 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.93);
+  color: #334155;
+  font-size: 0.7rem;
+  font-weight: 700;
+}
+
+.cs-tiempo svg {
+  width: 13px;
+  height: 13px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.cs-cuerpo {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px 12px;
+}
+
+.cs-cuerpo h4 {
+  margin: 0;
+  min-height: 2.5em; /* dos líneas: así todos los precios y botones quedan a la misma altura */
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  font-size: 0.84rem;
+  font-weight: 700;
+  line-height: 1.25;
+  color: #1e293b;
+}
+
+.cs-precio {
+  margin: 0 0 6px;
+  font-size: 1.1rem;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  color: var(--azul-oscuro);
+}
+
+.cs-precio small {
+  margin-right: 3px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: #64748b;
+}
+
+.cs-precio small.dec {
+  margin: 0;
+  font-size: 0.75rem;
+}
+
+.cs-precio.q {
+  font-size: 0.92rem;
+}
+
+.cs-boton {
+  margin-top: auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 36px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--azul);
+  color: #fff;
+  font-family: inherit;
+  font-size: 0.82rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.18s ease, transform 0.18s ease;
+}
+
+.cs-boton svg {
+  width: 13px;
+  height: 13px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: transform 0.2s ease;
+}
+
+.cs-boton:focus-visible {
+  outline: 3px solid var(--azul-claro);
+  outline-offset: 2px;
+}
+
+.cs-boton:active {
   transform: scale(0.97);
+}
+
+@media (hover: hover) {
+  .carrusel-sv:not(.hecho) .cs-ficha:hover {
+    transform: translateY(-3px);
+    box-shadow: 0 10px 22px rgba(29, 78, 216, 0.2);
+  }
+
+  .carrusel-sv:not(.hecho) .cs-boton:hover {
+    background: var(--azul-oscuro);
+  }
+
+  .carrusel-sv:not(.hecho) .cs-boton:hover svg {
+    transform: translateX(2px);
+  }
+}
+
+/* Ya eligió: la elegida se levanta y las demás se atenúan mientras Juno responde. */
+.cs-ficha.elegida {
+  transform: translateY(-3px);
+  border-color: transparent;
+  box-shadow: 0 8px 18px rgba(29, 78, 216, 0.25);
+}
+
+.cs-ficha.elegida .cs-boton {
+  background: linear-gradient(100deg, #1e40af, #3b82f6);
+}
+
+.carrusel-sv.hecho .cs-ficha:not(.elegida) {
+  opacity: 0.5;
+  pointer-events: none;
+}
+
+.carrusel-sv.hecho .cs-boton {
+  pointer-events: none;
+}
+
+/* La persona escribió en lugar de elegir: todas las fichas quedan apagadas. */
+.carrusel-sv.vencido .cs-ficha {
+  opacity: 0.55;
+}
+
+.cs-flecha {
+  position: absolute;
+  top: 46px;
+  z-index: 2;
+  display: none;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 1px solid var(--azul-claro);
+  border-radius: 50%;
+  background: #fff;
+  color: var(--azul-oscuro);
+  box-shadow: var(--sombra);
+  cursor: pointer;
+}
+
+.cs-flecha svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.cs-flecha.ant {
+  left: -10px;
+}
+
+.cs-flecha.sig {
+  right: -10px;
+}
+
+/* Las flechas son para quien usa mouse; en el celular se desliza con el dedo. */
+@media (hover: hover) {
+  .carrusel-sv.con-ant .cs-flecha.ant,
+  .carrusel-sv.con-sig .cs-flecha.sig {
+    display: grid;
+  }
+}
+
+.cs-puntos {
+  display: flex;
+  justify-content: center;
+  gap: 5px;
+  margin-top: 2px;
+}
+
+.cs-puntos i {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: #bcd0f5;
+  transition: width 0.2s ease, background 0.2s ease;
+}
+
+.cs-puntos i.on {
+  width: 16px;
+  background: var(--azul);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cs-pista {
+    scroll-behavior: auto;
+  }
+
+  .cs-ficha,
+  .cs-boton,
+  .cs-boton svg {
+    animation: none;
+    transition: none;
+  }
+}
+
+.opciones .op:focus-visible {
+  outline: 3px solid var(--azul-claro);
+  outline-offset: 2px;
+}
+
+@keyframes op-entra {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .opciones .op,
+  .opciones .op::before,
+  .opciones .op-ins,
+  .opciones .op-flecha {
+    animation: none;
+    transition: none;
+  }
+
+  .opciones .op:active,
+  .opciones .op.elegida,
+  .opciones:not(.hecho) .op:hover {
+    transform: none;
+  }
 }
 
 /* Barra inferior para escribir. */

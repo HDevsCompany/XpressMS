@@ -839,3 +839,36 @@ body.lz.sin-desplazar {
     margin: 0 0 14px;
   }
 }
+
+/* ---------- «Mis conversaciones» (static/js/historial.js) ---------- */
+.hist-ventana {
+  width: min(560px, 94vw);
+  max-height: 80vh;
+  padding: 0;
+  border: 0;
+  border-radius: 16px;
+  box-shadow: 0 20px 60px rgba(15, 23, 42, 0.35);
+  background: #fff;
+  color: #1e293b;
+}
+.hist-ventana::backdrop { background: rgba(15, 23, 42, 0.5); }
+.hist-cuerpo { padding: 18px 18px 16px; display: grid; gap: 12px; }
+.hist-cabecera { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.hist-cabecera h2 { margin: 0; font-size: 1.1rem; }
+.hist-cerrar { border: 0; background: transparent; font-size: 1.1rem; cursor: pointer; padding: 6px 10px; border-radius: 8px; }
+.hist-cerrar:hover { background: var(--azul-muy-claro); }
+.hist-aviso { margin: 0; color: #a12626; font-size: 0.9rem; }
+.hist-lista { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; overflow-y: auto; max-height: 56vh; }
+.hist-fila {
+  display: flex; gap: 10px; align-items: center; justify-content: space-between; flex-wrap: wrap;
+  padding: 10px 12px; border: 1px solid #e2e8f0; border-radius: 12px;
+}
+.hist-actual { border-color: var(--azul); background: var(--azul-muy-claro); }
+.hist-texto { display: grid; gap: 2px; min-width: 0; flex: 1 1 200px; }
+.hist-texto strong { overflow-wrap: anywhere; }
+.hist-texto small { color: #64748b; }
+.hist-acciones { display: flex; gap: 6px; flex-wrap: wrap; }
+.hist-acciones button { border: 1px solid #cbd5e1; background: #fff; border-radius: 8px; padding: 6px 10px; font-size: 0.85rem; cursor: pointer; }
+.hist-abrir { background: var(--azul) !important; color: #fff; border-color: var(--azul) !important; }
+.hist-peligro { color: #a12626; border-color: #e7b4b4 !important; }
+.hist-vacio { color: #64748b; padding: 12px 4px; }

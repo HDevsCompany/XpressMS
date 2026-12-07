@@ -8,15 +8,20 @@
 
 use sqlx::PgPool;
 
-use super::estados::{self, CANCELADA};
+use super::estados::{self, CANCELADA, LISTO, RECIBIDO};
 use super::gestion::Gestion;
-use super::modelo::{DetalleOrdenPanel, EntradaEstado, EntradaTecnico, OrdenPanel};
+use super::modelo::{DetalleOrdenPanel, EntradaDiagnostico, EntradaEstado, EntradaTecnico, OrdenPanel};
+use super::validaciones::{limpiar_texto, normalizar_precio};
+use crate::modulos::comun::sms;
+use crate::modulos::comun::validaciones::a_e164;
 use super::repositorio_ordenes as repositorio_citas;
 use super::repositorio_ordenes_panel as repositorio;
 use crate::modulos::acceso::personal::modelo::UsuarioActual;
 use crate::modulos::acceso::personal::roles::{tiene_algun_rol, ROL_ADMIN, ROL_TECNICO};
 
 const MAX_NOTA: usize = 300;
+const MIN_DIAGNOSTICO: usize = 5;
+const MAX_DIAGNOSTICO: usize = 500;
 
 // Qué órdenes puede ver y atender la persona.
 pub enum Alcance {
@@ -91,6 +96,69 @@ fn revisar_nota(nota: Option<String>) -> Result<Option<String>, String> {
     Ok(Some(limpia))
 }
 
+// El diagnóstico (opcional, 5 a 500 caracteres) y el costo (opcional, "120" o "120.50") ya revisados.
+// Vacío significa "borrar ese dato".
+fn revisar_diagnostico(entrada: EntradaDiagnostico) -> Result<(Option<String>, Option<String>), String> {
+    let diagnostico = match entrada.diagnostico.as_deref().map(str::trim) {
+        None | Some("") => None,
+        Some(texto) => Some(limpiar_texto(texto, MIN_DIAGNOSTICO, MAX_DIAGNOSTICO).ok_or_else(|| {
+            "El diagnóstico debe tener entre 5 y 500 caracteres.".to_string()
+        })?),
+    };
+    let costo = normalizar_precio(entrada.costo.as_deref().unwrap_or(""))?;
+    Ok((diagnostico, costo))
+}
+
+// El SMS que se le manda al cliente cuando su orden llega a ese estado (None = ese cambio no se avisa).
+// Se avisa lo que le importa: que su equipo llegó al taller, que ya puede recogerlo y que se canceló.
+fn mensaje_de_aviso(nuevo: &str, codigo: &str, servicio: &str, costo: Option<&str>) -> Option<String> {
+    match nuevo {
+        RECIBIDO => Some(format!(
+            "H&Devs: recibimos tu equipo ({}). Tu orden es {}. Te avisaremos cuando avance.",
+            servicio, codigo
+        )),
+        LISTO => {
+            let costo = costo.map(|c| format!(" Costo: S/ {}.", c)).unwrap_or_default();
+            Some(format!(
+                "H&Devs: tu equipo ({}) ya esta listo para recoger. Orden {}.{} Te esperamos en la tienda.",
+                servicio, codigo, costo
+            ))
+        }
+        CANCELADA => Some(format!(
+            "H&Devs: tu orden {} ({}) fue cancelada. Si tienes dudas, escribenos o llamanos.",
+            codigo, servicio
+        )),
+        _ => None,
+    }
+}
+
+// Envía el aviso y deja constancia (enviado o fallido). Corre aparte para no demorar la respuesta del panel,
+// y nunca puede hacer fallar el cambio de estado: lo peor que pasa es que el aviso quede como «no enviado».
+fn avisar_al_cliente(pool: &PgPool, orden: &OrdenPanel, nuevo: &str) {
+    let costo = orden.costo.as_deref();
+    let Some(mensaje) = mensaje_de_aviso(nuevo, &orden.codigo, &orden.servicio, costo) else {
+        return;
+    };
+    let pool = pool.clone();
+    let codigo = orden.codigo.clone();
+    let nuevo = nuevo.to_string();
+    let telefono = a_e164(&orden.telefono);
+    tokio::spawn(async move {
+        let (enviado, detalle) = match telefono {
+            None => (false, Some("El cliente no tiene un celular válido".to_string())),
+            Some(telefono) => match sms::enviar(&telefono, &mensaje).await {
+                Ok(()) => (true, None),
+                Err(error) => (false, Some(error.to_string().chars().take(200).collect::<String>())),
+            },
+        };
+        if let Err(error) =
+            repositorio::registrar_aviso(&pool, &codigo, &nuevo, enviado, detalle.as_deref()).await
+        {
+            eprintln!("No se pudo registrar el aviso de la orden {}: {}", codigo, error);
+        }
+    });
+}
+
 // ---------- Consultas ----------
 
 pub async fn listar(pool: &PgPool, alcance: &Alcance) -> Result<Vec<OrdenPanel>, sqlx::Error> {
@@ -115,7 +183,8 @@ pub async fn detalle(
         .into_iter()
         .filter(|estado| estados::puede_pasar(&orden.estado_codigo, &estado.codigo))
         .collect();
-    Ok(Some(DetalleOrdenPanel { orden, historial, siguientes }))
+    let avisos = repositorio::avisos_de_orden(pool, &orden.codigo).await?;
+    Ok(Some(DetalleOrdenPanel { orden, historial, siguientes, avisos }))
 }
 
 // ---------- Cambios ----------
@@ -154,6 +223,32 @@ pub async fn asignar_tecnico(
     } else {
         Ok(Gestion::Invalido(
             "La orden ya terminó y no se puede reasignar. Recarga la página.".to_string(),
+        ))
+    }
+}
+
+// Guarda el diagnóstico y el costo. Pueden hacerlo el Administrador y el Técnico dueño de la orden.
+pub async fn guardar_diagnostico(
+    pool: &PgPool,
+    alcance: &Alcance,
+    codigo: &str,
+    entrada: EntradaDiagnostico,
+) -> Result<Gestion, sqlx::Error> {
+    let Some(orden) = repositorio::obtener_orden(pool, codigo).await? else {
+        return Ok(Gestion::NoEncontrado);
+    };
+    if !alcance.permite(&orden) {
+        return Ok(Gestion::NoEncontrado);
+    }
+    let (diagnostico, costo) = match revisar_diagnostico(entrada) {
+        Ok(revisados) => revisados,
+        Err(mensaje) => return Ok(Gestion::Invalido(mensaje)),
+    };
+    if repositorio::guardar_diagnostico(pool, &orden.codigo, diagnostico.as_deref(), costo.as_deref()).await? {
+        Ok(Gestion::Hecho)
+    } else {
+        Ok(Gestion::Invalido(
+            "La orden ya terminó y no se puede modificar. Recarga la página.".to_string(),
         ))
     }
 }
@@ -198,6 +293,7 @@ pub async fn cambiar_estado(
     )
     .await?;
     if hecho {
+        avisar_al_cliente(pool, &orden, &nuevo);
         Ok(Gestion::Hecho)
     } else {
         Ok(Gestion::Repetido(
@@ -233,6 +329,8 @@ mod pruebas {
             estado_nombre: "Cita agendada".to_string(),
             tecnico_codigo: tecnico.map(|t| t.to_string()),
             tecnico_nombre: None,
+            diagnostico: None,
+            costo: None,
         }
     }
 
@@ -276,5 +374,34 @@ mod pruebas {
         );
         assert!(revisar_nota(Some("a".repeat(301))).is_err());
         assert!(revisar_nota(Some("a".repeat(300))).is_ok());
+    }
+
+    #[test]
+    fn diagnostico_y_costo() {
+        let entrada = |d: Option<&str>, c: Option<&str>| EntradaDiagnostico {
+            diagnostico: d.map(|t| t.to_string()),
+            costo: c.map(|t| t.to_string()),
+        };
+        assert_eq!(
+            revisar_diagnostico(entrada(Some("  Falla   la fuente "), Some("S/ 80,5"))),
+            Ok((Some("Falla la fuente".to_string()), Some("80.50".to_string())))
+        );
+        assert_eq!(revisar_diagnostico(entrada(None, None)), Ok((None, None)));
+        assert_eq!(revisar_diagnostico(entrada(Some("  "), Some(""))), Ok((None, None)));
+        assert!(revisar_diagnostico(entrada(Some("ab"), None)).is_err());
+        assert!(revisar_diagnostico(entrada(Some(&"a".repeat(501)), None)).is_err());
+        assert!(revisar_diagnostico(entrada(None, Some("mucho"))).is_err());
+    }
+
+    #[test]
+    fn avisos_por_sms() {
+        let recibido = mensaje_de_aviso("REC", "ORD000001", "Formateo", None).unwrap();
+        assert!(recibido.contains("ORD000001") && recibido.contains("Formateo"));
+        let listo = mensaje_de_aviso("LIS", "ORD000001", "Formateo", Some("120.00")).unwrap();
+        assert!(listo.contains("S/ 120.00") && listo.contains("listo"));
+        assert!(!mensaje_de_aviso("LIS", "ORD000001", "Formateo", None).unwrap().contains("Costo"));
+        assert!(mensaje_de_aviso("CAN", "ORD000001", "Formateo", None).is_some());
+        assert!(mensaje_de_aviso("REV", "ORD000001", "Formateo", None).is_none());
+        assert!(mensaje_de_aviso("ENT", "ORD000001", "Formateo", None).is_none());
     }
 }

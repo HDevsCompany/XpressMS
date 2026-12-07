@@ -25,6 +25,9 @@ pub enum Intencion {
     CorregirDatos, // "corregir mis datos"
     PedirDatos,    // "pedir mis datos"
     EliminarCuenta, // "eliminar mi cuenta"
+    DatosTienda,   // "¿a qué hora atienden?", "¿dónde queda la tienda?", "su teléfono"
+    HablarConPersona, // "quiero hablar con una persona", "un asesor", "tengo un reclamo"
+    Valorar,       // "quiero calificar la atención"
     Despedida,     // "gracias, chau"
     Desconocida,   // cualquier cosa que no entendamos
 }
@@ -58,6 +61,7 @@ pub fn detectar_intencion(texto: &str) -> Intencion {
 
     if contiene(&[
         "de paso",
+        "ahora no",
         "solo miro",
         "solo estoy viendo",
         "no quiero registr",
@@ -124,6 +128,63 @@ pub fn detectar_intencion(texto: &str) -> Intencion {
         "persona de confianza",
     ]) {
         Intencion::Personas
+    } else if contiene(&[
+        "hablar con una persona",
+        "hablar con alguien",
+        "hablar con un asesor",
+        "hablar con un humano",
+        "hablar con un encargado",
+        "hablar con el encargado",
+        "hablar con un tecnico",
+        "persona real",
+        "atencion humana",
+        "un asesor",
+        "quiero un asesor",
+        "reclamo",
+        "queja",
+    ]) {
+        // Pedir a una persona del equipo: queda marcada para el personal (es la «intervención humana» del proyecto).
+        Intencion::HablarConPersona
+    } else if contiene(&[
+        "calificar",
+        "califica",
+        "valorar",
+        "valoracion",
+        "mi opinion",
+        "dar mi opinion",
+        "evaluar la atencion",
+        "evaluar tu atencion",
+    ]) {
+        Intencion::Valorar
+    } else if contiene(&[
+        "horario",
+        "a que hora",
+        "hasta que hora",
+        "abren",
+        "atienden",
+        "estan abiertos",
+        "donde queda",
+        "donde estan",
+        "donde se ubican",
+        "donde los encuentro",
+        "como llegar",
+        "su direccion",
+        "su ubicacion",
+        "direccion de la tienda",
+        "direccion del local",
+        "direccion del taller",
+        "ubicacion",
+        "su telefono",
+        "su numero",
+        "numero de la tienda",
+        "telefono de la tienda",
+        "whatsapp",
+        "contacto",
+        "como los contacto",
+    ]) {
+        // Datos de la tienda. Va ANTES que «direcciones» (la del cliente), «tienda» y «servicio»: preguntar dónde queda
+        // la tienda o a qué hora atienden no es ver productos ni agendar.
+        Intencion::DatosTienda
     } else if contiene(&["direccion", "direcciones", "domicilio"])
         && !contiene(&["donde", "ubicad", "tienda", "local", "taller", "correo"])
     {
@@ -155,6 +216,8 @@ pub fn detectar_intencion(texto: &str) -> Intencion {
         // "quiero reservar mi cita" es agendar.
         Intencion::MiOrden
     } else if contiene(&[
+        "solicitar un servicio",
+        "solicitar servicio",
         "solicitar una reparacion",
         "solicitar reparacion",
         "solicitar un diagnostico",
@@ -305,6 +368,30 @@ mod pruebas {
         // Las opciones que ofrece el chat:
         assert_eq!(detectar_intencion("Registrarme"), Intencion::Registrarse);
         assert_eq!(detectar_intencion("Solo estoy de paso"), Intencion::SoloDePaso);
+        assert_eq!(detectar_intencion("Ahora no"), Intencion::SoloDePaso);
+    }
+
+    #[test]
+    fn los_botones_cortos_del_menu_se_entienden() {
+        assert_eq!(detectar_intencion("Solicitar un servicio"), Intencion::Servicios);
+        assert_eq!(detectar_intencion("Agendar una cita"), Intencion::AgendarCita);
+        assert_eq!(detectar_intencion("Ver catálogo"), Intencion::Productos);
+    }
+
+    #[test]
+    fn reconoce_datos_de_la_tienda() {
+        assert_eq!(detectar_intencion("¿A qué hora atienden?"), Intencion::DatosTienda);
+        assert_eq!(detectar_intencion("¿Dónde queda la tienda?"), Intencion::DatosTienda);
+        assert_eq!(detectar_intencion("Su teléfono por favor"), Intencion::DatosTienda);
+        // Las direcciones del cliente siguen siendo de «Mi perfil»:
+        assert_eq!(detectar_intencion("Añadir una dirección"), Intencion::Direcciones);
+    }
+
+    #[test]
+    fn reconoce_hablar_con_una_persona_y_valorar() {
+        assert_eq!(detectar_intencion("Quiero hablar con una persona"), Intencion::HablarConPersona);
+        assert_eq!(detectar_intencion("tengo un reclamo"), Intencion::HablarConPersona);
+        assert_eq!(detectar_intencion("Quiero calificar tu atención"), Intencion::Valorar);
     }
 
     #[test]
@@ -394,8 +481,9 @@ mod pruebas {
         assert_eq!(detectar_intencion("Quiero eliminar mis datos"), Intencion::EliminarCuenta);
         // Lo de antes no cambia.
         assert_eq!(detectar_intencion("Quiero cambiar mi correo"), Intencion::AgregarCorreo);
-        assert_eq!(detectar_intencion("¿Cuál es la dirección de la tienda?"), Intencion::Productos);
-        assert_eq!(detectar_intencion("¿Dónde queda el taller? dirección"), Intencion::Desconocida);
+        // Preguntar por la dirección de la tienda o del taller ahora es pedir los datos de la tienda.
+        assert_eq!(detectar_intencion("¿Cuál es la dirección de la tienda?"), Intencion::DatosTienda);
+        assert_eq!(detectar_intencion("¿Dónde queda el taller? dirección"), Intencion::DatosTienda);
         assert_eq!(detectar_intencion("Quiero registrarme"), Intencion::Registrarse);
     }
 

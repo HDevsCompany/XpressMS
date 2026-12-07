@@ -113,6 +113,8 @@ pub struct DetalleOrden {
     pub fecha_cita: String, // "2026-11-09 15:00" (hora de Lima)
     pub estado_codigo: String,
     pub estado_nombre: String,
+    pub diagnostico: Option<String>, // lo que encontró el técnico (visible para el cliente)
+    pub costo: Option<String>,       // "120.00" (con 2 decimales) o None si aún no se define
 }
 
 // Los datos con los que se agenda una cita (ya revisados por el backend).
@@ -146,6 +148,8 @@ pub struct OrdenPanel {
     pub estado_nombre: String,
     pub tecnico_codigo: Option<String>,
     pub tecnico_nombre: Option<String>, // "PEDRO JUAN GUEVARA"
+    pub diagnostico: Option<String>,
+    pub costo: Option<String>, // "120.00" o None
 }
 
 // Una fila del historial de una orden, para el detalle del panel.
@@ -170,12 +174,29 @@ pub struct DetalleOrdenPanel {
     pub orden: OrdenPanel,
     pub historial: Vec<HistorialPanel>,
     pub siguientes: Vec<EstadoOrden>, // vacío si la orden ya terminó (entregada o cancelada)
+    pub avisos: Vec<AvisoPanel>,      // los SMS que se enviaron (o fallaron) a este cliente por esta orden
 }
 
 // Lo que envía el navegador al asignar un técnico (None = dejarla sin técnico).
 #[derive(Deserialize)]
 pub struct EntradaTecnico {
     pub tecnico: Option<String>,
+}
+
+// Lo que envía el navegador al guardar el diagnóstico y el costo (vacío = borrar ese dato).
+#[derive(Deserialize)]
+pub struct EntradaDiagnostico {
+    pub diagnostico: Option<String>,
+    pub costo: Option<String>,
+}
+
+// Un aviso por SMS que se intentó enviar al cliente (para mostrar en el detalle del panel).
+#[derive(FromRow, Serialize)]
+pub struct AvisoPanel {
+    pub estado: String,
+    pub fecha: String,
+    pub enviado: bool,
+    pub detalle: Option<String>,
 }
 
 // Lo que envía el navegador al cambiar el estado de una orden.

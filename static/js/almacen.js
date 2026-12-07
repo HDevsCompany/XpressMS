@@ -107,8 +107,37 @@ function tomar(clave) {
 
 export const dejarMensajePendiente = (mensaje) => dejar(CLAVE_PENDIENTE, mensaje);
 export const tomarMensajePendiente = () => tomar(CLAVE_PENDIENTE);
+// «Mis conversaciones» pedido desde otra pantalla (perfil, tienda…): el lienzo abre el historial al llegar.
+const CLAVE_HISTORIAL = 'xpressms_historial';
+export const dejarAbrirHistorial = () => dejar(CLAVE_HISTORIAL, '1');
+export const tomarAbrirHistorial = () => tomar(CLAVE_HISTORIAL) === '1';
 export const dejarNuevaConversacion = () => dejar(CLAVE_NUEVA, '1');
 export const tomarNuevaConversacion = () => tomar(CLAVE_NUEVA) === '1';
 // Adónde volver después de iniciar sesión (la ventana de ingreso siempre termina en el lienzo).
 export const dejarDestino = (ruta) => dejar(CLAVE_DESTINO, ruta);
 export const tomarDestino = () => tomar(CLAVE_DESTINO);
+
+// ---------- Una visita nueva empieza desde cero ----------
+// Recargar la página dentro de la misma pestaña conserva la conversación; abrir el sitio en una pestaña o ventana nueva (o volver otro día)
+// empieza desde la bienvenida. La marca vive en sessionStorage, que se borra al cerrar la pestaña.
+const CLAVE_VISITA = 'xpressms_visita';
+
+// ¿Es la primera vez que esta pestaña abre el lienzo? La primera llamada devuelve true y deja la marca; las siguientes, false.
+export function esVisitaNueva() {
+  try {
+    if (sessionStorage.getItem(CLAVE_VISITA)) return false;
+    sessionStorage.setItem(CLAVE_VISITA, '1');
+    return true;
+  } catch (error) {
+    return false; // sin almacenamiento tampoco hay conversación guardada que reiniciar
+  }
+}
+
+// ¿Viene de otra pantalla con algo pendiente (volver tras iniciar sesión, un mensaje para Juno, una conversación nueva)? Entonces no se reinicia.
+export function hayAlgoPendiente() {
+  try {
+    return [CLAVE_PENDIENTE, CLAVE_NUEVA, CLAVE_DESTINO].some((clave) => sessionStorage.getItem(clave) !== null);
+  } catch (error) {
+    return false;
+  }
+}

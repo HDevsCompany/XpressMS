@@ -178,7 +178,8 @@ pub async fn obtener_orden_de_cliente(
         "select o.OrdenesCodigo::text as codigo, s.ServiciosNombre as servicio, \
                 t.TiposEquipoNombre as equipo, o.OrdenesProblema as problema, \
                 to_char(o.OrdenesFechaCita at time zone 'America/Lima', 'YYYY-MM-DD HH24:MI') as fecha_cita, \
-                o.OrdenesEstadoOrden::text as estado_codigo, e.EstadosOrdenNombre as estado_nombre \
+                o.OrdenesEstadoOrden::text as estado_codigo, e.EstadosOrdenNombre as estado_nombre, \
+                o.OrdenesDiagnostico as diagnostico, o.OrdenesCosto::text as costo \
          from ServicioTecnico.Ordenes o \
          join ServicioTecnico.Servicios s on s.ServiciosCodigo = o.OrdenesServicio \
          join ServicioTecnico.EstadosOrden e on e.EstadosOrdenCodigo = o.OrdenesEstadoOrden \

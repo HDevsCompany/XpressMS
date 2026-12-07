@@ -100,3 +100,28 @@ pub enum ResultadoPedido {
     Creado(String),   // el código del pedido (el código de retiro)
     SinStock(String), // el código del primer producto que ya no alcanzó (no se apartó nada)
 }
+
+// ---------- La ficha de un producto que edita el personal (características e imágenes) ----------
+
+// Una característica de la ficha: «MEMORIA» · «CAPACIDAD» · «16 GB» (con un ícono opcional para la caja destacada).
+#[derive(FromRow, Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct CaracteristicaPanel {
+    pub grupo: String,
+    pub titulo: String,
+    pub valor: String,
+    pub icono: Option<String>,
+}
+
+// Una vista de la galería: su etiqueta y la dirección de la foto (https://… o «dibujo:lateral»).
+#[derive(FromRow, Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct ImagenPanel {
+    pub etiqueta: String,
+    pub url: String,
+}
+
+// Todo lo editable de la ficha. Se guarda completo: lo que no viene, se borra.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct FichaPanel {
+    pub caracteristicas: Vec<CaracteristicaPanel>,
+    pub imagenes: Vec<ImagenPanel>,
+}

@@ -25,7 +25,7 @@ const CANCELAR: &str = "Cancelar";
 const VOLVER: &str = "Volver";
 const CAMBIAR_DIA: &str = "Cambiar día";
 const OPCIONES_CONFIRMAR: [&str; 3] = ["Confirmar cita", "Cambiar fecha", "Cancelar"];
-const OPCIONES_ANONIMO: [&str; 3] = ["Ya soy cliente", "Registrarme", "Solo estoy de paso"];
+const OPCIONES_ANONIMO: [&str; 3] = super::respuesta::IDENTIFICARSE;
 const MENSAJE_DIA: &str = "¿Qué día te acomoda? Elige uno:";
 const MIN_PROBLEMA: usize = 5;
 const MAX_PROBLEMA: usize = 500;
@@ -62,7 +62,7 @@ fn limpiar_cita(datos: &mut Datos) {
 fn salir(datos: &mut Datos) -> Paso {
     limpiar_cita(datos);
     datos.solicitud = None;
-    (r("Sin problema. ¿En qué te puedo ayudar?", &MENU), LIBRE)
+    (r("Sin problema. ¿En qué puedo ayudarte?", &MENU), LIBRE)
 }
 
 // "lunes 9 de noviembre · 15:00"
@@ -91,8 +91,7 @@ pub async fn iniciar(
     if conversacion.cliente.is_none() {
         return Ok((
             r(
-                "Para agendar una cita primero necesito registrarte: así recibes un código para seguir tu equipo. \
-                 Si ya eres cliente, pulsa «Ya soy cliente» y te reconozco con tu documento.",
+                "Para agendar tu cita necesito saber quién eres: así recibes un código para seguir tu servicio.",
                 &OPCIONES_ANONIMO,
             ),
             LIBRE,
@@ -104,6 +103,7 @@ pub async fn iniciar(
     let Some(codigo) = datos.servicio_elegido.clone() else {
         return flujo_servicios::mostrar_lista_con_texto(
             pool,
+            datos,
             "Para agendar tu cita, primero elige el servicio que necesitas:",
         )
         .await;
@@ -113,6 +113,7 @@ pub async fn iniciar(
         datos.equipo_elegido = None;
         return flujo_servicios::mostrar_lista_con_texto(
             pool,
+            datos,
             "Ese servicio ya no está disponible. Elige otro para tu cita:",
         )
         .await;
@@ -122,7 +123,7 @@ pub async fn iniciar(
     if datos.equipo_elegido.is_none() {
         let equipos = repositorio::listar_equipos_de_servicio(pool, &servicio.codigo).await?;
         if equipos.len() > 1 {
-            return flujo_servicios::presentar_servicio(pool, datos, &servicio).await;
+            return flujo_servicios::presentar_servicio(pool, conversacion, datos, &servicio).await;
         }
     }
     Ok(pedir_problema(datos, &servicio.nombre))
@@ -315,6 +316,7 @@ async fn pedir_confirmacion(pool: &PgPool, datos: &mut Datos) -> Result<Paso, sq
         limpiar_cita(datos);
         return flujo_servicios::mostrar_lista_con_texto(
             pool,
+            datos,
             "Ese servicio ya no está disponible. Elige otro para tu cita:",
         )
         .await;
@@ -336,6 +338,8 @@ async fn pedir_confirmacion(pool: &PgPool, datos: &mut Datos) -> Result<Paso, sq
         cita: texto_cita(fecha, hora),
         problema,
         seguimiento: Vec::new(),
+        diagnostico: None,
+        costo: None,
     };
     Ok((
         r("Revisa los datos de tu cita. ¿La confirmo?", &OPCIONES_CONFIRMAR).con_componente(tarjeta),
@@ -401,6 +405,7 @@ async fn crear_cita(
             mostrar_horas(pool, datos, fecha, Some("Justo esa hora se acaba de llenar.")).await
         }
         ResultadoCita::Creada(codigo) => {
+            super::repositorio::marcar_resultado(pool, &conversacion.codigo, "cita").await?; // indicador: la conversación terminó en una cita
             // La orden ya existe: se olvida lo de la cita y el servicio elegido.
             limpiar_cita(datos);
             datos.servicio_elegido = None;
@@ -437,6 +442,8 @@ async fn tarjeta_de_orden(pool: &PgPool, detalle: &DetalleOrden) -> Result<Compo
         cita: texto_cita_guardada(&detalle.fecha_cita),
         problema: detalle.problema.clone(),
         seguimiento: estados::seguimiento(&catalogo, &detalle.estado_codigo, &historial),
+        diagnostico: detalle.diagnostico.clone(),
+        costo: detalle.costo.as_ref().map(|costo| format!("S/ {}", costo)),
     })
 }
 
@@ -461,8 +468,7 @@ pub async fn ver_ordenes(
     let Some(cliente) = conversacion.cliente.clone() else {
         return Ok((
             r(
-                "Para consultar tus órdenes primero necesito saber quién eres. \
-                 Si ya eres cliente, pulsa «Ya soy cliente» y te reconozco con tu documento.",
+                "Para consultar tus órdenes necesito saber quién eres: así te muestro solo lo tuyo.",
                 &OPCIONES_ANONIMO,
             ),
             LIBRE,
@@ -533,7 +539,7 @@ async fn mostrar_orden(
     codigo: &str,
 ) -> Result<Paso, sqlx::Error> {
     let Some(detalle) = repositorio_ordenes::obtener_orden_de_cliente(pool, codigo, cliente).await? else {
-        return Ok((r("No encontré esa orden. ¿En qué más te puedo ayudar?", &MENU), LIBRE));
+        return Ok((r("No encontré esa orden. ¿En qué más puedo ayudarte?", &MENU), LIBRE));
     };
     let tarjeta = tarjeta_de_orden(pool, &detalle).await?;
     let opciones = opciones_de_orden(datos, &detalle);

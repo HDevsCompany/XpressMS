@@ -176,3 +176,16 @@
 .dialogo-ancho .dialogo-botones {
   margin-top: 18px;
 }
+
+/* Avisos por SMS al cliente (detalle de la orden en el panel) */
+.orden-avisos {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.35rem;
+  font-size: 0.9rem;
+}
+.orden-avisos .aviso-ok::before { content: "✓ "; color: #1f7a3d; font-weight: 700; }
+.orden-avisos .aviso-fallo { color: #a12626; }
+.orden-avisos .aviso-fallo::before { content: "! "; font-weight: 700; }

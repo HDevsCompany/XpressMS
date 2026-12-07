@@ -23,6 +23,7 @@
 
 use sqlx::PgPool;
 
+use super::flujo_atencion;
 use super::flujo_carrito;
 use super::flujo_catalogo;
 use super::flujo_citas;
@@ -40,10 +41,10 @@ use super::pasos::{
     DIR_TIPO, DIRECCION, CATALOGO, ELEGIR_APARTADO, ELEGIR_CATEGORIA, ELEGIR_EQUIPO, ELEGIR_ORDEN,
     ELEGIR_PRODUCTO, ELEGIR_SERVICIO, LIBRE, MANUAL_MATERNO, MANUAL_NOMBRES, MANUAL_PATERNO,
     MANUAL_RAZON_SOCIAL, NACIMIENTO, NUMERO_DOCUMENTO, PER_ACCION, PER_CODIGO, PER_CONFIRMAR, PER_DOCUMENTO,
-    PER_NOMBRE, PER_PARENTESCO, PER_QUITAR_CONFIRMAR, PER_QUITAR_CUAL, SEXO, TELEFONO, TIPO_DOCUMENTO, VERIFICAR_CELULAR, VERIFICAR_TELEFONO,
+    PER_NOMBRE, PER_PARENTESCO, PER_QUITAR_CONFIRMAR, PER_QUITAR_CUAL, SEXO, TELEFONO, TIPO_DOCUMENTO, VALORAR, VALORAR_COMENTARIO, VERIFICAR_CELULAR, VERIFICAR_TELEFONO,
 };
 use super::repositorio;
-use super::respuesta::{r, Paso, Respuesta, MENU};
+use super::respuesta::{r, Paso, Respuesta, IDENTIFICARSE, MENU};
 use crate::modulos::acceso::modelo::{ClienteCompleto, NuevoCliente};
 use crate::modulos::acceso::codigo_otp;
 use crate::modulos::acceso::verificacion_telefono::{self, Resultado as ResultadoCodigo, Solicitud};
@@ -193,6 +194,8 @@ pub fn opciones_de_reanudacion(paso: &str, cantidad_mensajes: usize) -> Vec<Stri
         OPCIONES_SEXO.iter().map(|o| o.to_string()).collect()
     } else if paso == NACIMIENTO {
         vec!["Omitir".to_string()]
+    } else if paso == VALORAR || paso == VALORAR_COMENTARIO {
+        flujo_atencion::opciones_de_reanudacion(paso)
     } else if paso == VERIFICAR_CELULAR {
         // Si recarga la página esperando el SMS, los botones de ayuda tienen que seguir ahí.
         OPCIONES_CODIGO.iter().map(|o| o.to_string()).collect()
@@ -264,7 +267,9 @@ pub async fn responder(
         VERIFICAR_CELULAR => paso_verificar_celular(pool, conversacion, &mut datos, texto, red).await?,
         CORREO => paso_correo(pool, conversacion, &mut datos, texto).await?,
         AGREGAR_CORREO => paso_agregar_correo(pool, conversacion, texto).await?,
-        ELEGIR_SERVICIO => flujo_servicios::paso_elegir_servicio(pool, &mut datos, texto).await?,
+        VALORAR => flujo_atencion::paso_valorar(pool, conversacion, texto).await?,
+        VALORAR_COMENTARIO => flujo_atencion::paso_comentario(pool, conversacion, texto).await?,
+        ELEGIR_SERVICIO => flujo_servicios::paso_elegir_servicio(pool, conversacion, &mut datos, texto).await?,
         ELEGIR_EQUIPO => flujo_servicios::paso_elegir_equipo(pool, &mut datos, texto).await?,
         CITA_FECHA => flujo_citas::paso_fecha(pool, &mut datos, texto).await?,
         CITA_HORA => flujo_citas::paso_hora(pool, &mut datos, texto).await?,
@@ -343,12 +348,30 @@ async fn paso_libre(
     datos: &mut Datos,
     texto: &str,
 ) -> Result<Paso, sqlx::Error> {
-    let paso = match detectar_intencion(texto) {
+    let intencion = detectar_intencion(texto);
+    // El contador de «no entendí» vuelve a cero en cuanto Juno entiende algo (ver Desconocida, más abajo).
+    if intencion != Intencion::Desconocida {
+        datos.desconocidos = 0;
+    }
+    // Indicador de resultado: quien pregunta por servicios, productos, citas o la tienda queda como «consulta» (si luego agenda,
+    // aparta o se registra, el resultado sube; nunca baja).
+    if matches!(
+        intencion,
+        Intencion::Servicios
+            | Intencion::Productos
+            | Intencion::AgendarCita
+            | Intencion::Apartar
+            | Intencion::MiOrden
+            | Intencion::MiApartado
+    ) {
+        repositorio::marcar_resultado(pool, &conversacion.codigo, "consulta").await?;
+    }
+    let paso = match intencion {
         Intencion::Registrarse => {
             if conversacion.cliente.is_some() {
                 (
                     r(
-                        "¡Ya estás registrado, gracias! ¿En qué te puedo ayudar?",
+                        "¡Ya estás registrado, gracias! ¿En qué puedo ayudarte?",
                         &MENU,
                     ),
                     LIBRE,
@@ -360,7 +383,7 @@ async fn paso_libre(
         Intencion::YaSoyCliente => {
             if conversacion.cliente.is_some() {
                 (
-                    r("¡Ya te tengo identificado! ¿En qué te puedo ayudar?", &MENU),
+                    r("¡Ya te tengo identificado! ¿En qué puedo ayudarte?", &MENU),
                     LIBRE,
                 )
             } else {
@@ -372,25 +395,35 @@ async fn paso_libre(
         Intencion::AgregarCorreo => return pedir_correo_adicional(pool, conversacion).await,
         Intencion::Saludo => (
             r(
-                "¡Hola! ¿En qué te puedo ayudar con el servicio técnico?",
+                "¡Hola! ¿En qué puedo ayudarte?",
                 &MENU,
             ),
             LIBRE,
         ),
-        Intencion::SoloDePaso => (
-            r(
-                "¡Sin problema! Pregúntame lo que quieras sobre nuestros servicios.",
-                &MENU,
-            ),
-            LIBRE,
-        ),
-        Intencion::Servicios => return flujo_servicios::mostrar_lista(pool).await,
+        Intencion::SoloDePaso => {
+            // «Ahora no»: se deja lo que estaba en curso (la solicitud y lo que se había elegido) y se vuelve al menú.
+            datos.solicitud = None;
+            datos.servicio_elegido = None;
+            datos.equipo_elegido = None;
+            (r("Sin problema. ¿En qué puedo ayudarte?", &MENU), LIBRE)
+        }
+        Intencion::Servicios => return flujo_servicios::mostrar_lista(pool, datos).await,
         Intencion::AgendarCita => return flujo_citas::iniciar(pool, conversacion, datos).await,
         Intencion::MiOrden => return flujo_citas::ver_ordenes(pool, conversacion, datos).await,
         Intencion::CancelarCita => {
             return flujo_citas::pedir_cancelacion(pool, conversacion, datos).await
         }
-        Intencion::Productos => return flujo_productos::mostrar_categorias(pool, datos).await,
+        Intencion::Productos => {
+            // El botón «Ver catálogo» del chat principal lleva a la vitrina completa (/catalogo). Si la persona escribió otra cosa
+            // («qué productos tienen», «busco un mouse»), Juno sigue conversando con las categorías.
+            if !datos.en_catalogo && !datos.en_servicios && normalizar(texto).trim() == "ver catalogo" {
+                return Ok((
+                    r("Claro, te llevo al catálogo completo.", &[]).con_componente(Componente::Ir { destino: "/catalogo".to_string() }),
+                    LIBRE,
+                ));
+            }
+            return flujo_productos::mostrar_categorias(pool, datos).await;
+        }
         Intencion::Apartar => {
             // «Apartar Mouse M170»: si la frase nombra el producto, es ese el que se aparta.
             flujo_catalogo::fijar_producto_nombrado(pool, datos, texto).await?;
@@ -406,17 +439,34 @@ async fn paso_libre(
         Intencion::CorregirDatos => flujo_perfil::corregir_datos(conversacion),
         Intencion::PedirDatos => flujo_perfil::pedir_datos(conversacion),
         Intencion::EliminarCuenta => flujo_perfil::eliminar_cuenta(conversacion),
-        Intencion::Despedida => (
-            r("¡Gracias a ti! Aquí estaré si necesitas algo más. 😊", &[]),
-            LIBRE,
-        ),
-        Intencion::Desconocida => (
-            r(
-                "Mmm, no estoy seguro de haber entendido. ¿Puedes decirlo de otra forma?",
-                &MENU,
-            ),
-            LIBRE,
-        ),
+        Intencion::DatosTienda => return flujo_atencion::datos_tienda(pool, conversacion).await,
+        Intencion::HablarConPersona => return flujo_atencion::hablar_con_persona(pool, conversacion).await,
+        Intencion::Valorar => return flujo_atencion::pedir_valoracion(pool, conversacion, datos, true).await,
+        // Al despedirse, Juno pide la nota de 1 a 5 (una sola vez por conversación, y solo si ya conversaron un poco).
+        Intencion::Despedida => return flujo_atencion::pedir_valoracion(pool, conversacion, datos, false).await,
+        Intencion::Desconocida => {
+            datos.desconocidos = datos.desconocidos.saturating_add(1);
+            if datos.desconocidos >= 2 {
+                // Dos veces seguidas sin entender: se ofrece una persona del equipo en lugar de insistir.
+                let mut opciones: Vec<&str> = MENU.to_vec();
+                opciones.push("Hablar con una persona");
+                (
+                    r(
+                        "Perdona, sigo sin entender. Puedes elegir una opción o, si prefieres, hablar con una persona del equipo.",
+                        &opciones,
+                    ),
+                    LIBRE,
+                )
+            } else {
+                (
+                    r(
+                        "Mmm, no estoy seguro de haber entendido. ¿Puedes decirlo de otra forma?",
+                        &MENU,
+                    ),
+                    LIBRE,
+                )
+            }
+        }
     };
     Ok(paso)
 }
@@ -431,7 +481,7 @@ async fn pedir_correo_adicional(
 ) -> Result<Paso, sqlx::Error> {
     let Some(codigo) = conversacion.cliente.as_deref() else {
         return Ok((
-            r("Para guardar tu correo primero necesito registrarte. ¿Quieres que lo hagamos ahora?", &["Registrarme", "Solo estoy de paso"]),
+            r("Para guardar tu correo primero necesito registrarte. ¿Quieres que lo hagamos ahora?", &["Registrarme", "Ahora no"]),
             LIBRE,
         ));
     };
@@ -474,7 +524,7 @@ async fn paso_agregar_correo(
     if validaciones::correo_valido(texto) {
         let correo = texto.trim().to_lowercase();
         if !acceso_repo::agregar_correo(pool, codigo, &correo).await? {
-            return Ok((r("Ya tenías un correo registrado, así que no lo cambié. ¿En qué más te puedo ayudar?", &MENU), LIBRE));
+            return Ok((r("Ya tenías un correo registrado, así que no lo cambié. ¿En qué más puedo ayudarte?", &MENU), LIBRE));
         }
         // Guardado: volvemos a mostrar la credencial, ya con el correo incluido.
         let respuesta = match acceso_repo::obtener_cliente(pool, codigo).await? {
@@ -493,7 +543,7 @@ async fn paso_agregar_correo(
         };
         Ok((respuesta, LIBRE))
     } else if normalizar(texto).trim() == "cancelar" || es_negativo(texto) {
-        Ok((r("Sin problema, lo dejamos así. Cuando quieras puedes agregarlo. ¿En qué más te puedo ayudar?", &MENU), LIBRE))
+        Ok((r("Sin problema, lo dejamos así. Cuando quieras puedes agregarlo. ¿En qué más puedo ayudarte?", &MENU), LIBRE))
     } else {
         Ok((
             r(
@@ -683,14 +733,14 @@ async fn paso_numero_documento(
     }
 
     // 2b. «Ya soy cliente» pero ese documento no está registrado: no consultamos ningún servicio externo
-    //     ni guardamos nada; le ofrecemos corregir el dato, registrarse o seguir de paso.
+    //     ni guardamos nada; le ofrecemos corregir el dato, registrarse o dejarlo para después.
     if datos.solo_identificar {
         datos.reiniciar();
         return Ok((
             r(
                 "No encontré ningún registro con ese documento. Puedes revisar el número e intentarlo otra vez, \
-                 registrarte ahora o seguir de paso.",
-                &["Ya soy cliente", "Registrarme", "Solo estoy de paso"],
+                 registrarte ahora o dejarlo para después.",
+                &IDENTIFICARSE,
             ),
             LIBRE,
         ));
@@ -876,8 +926,8 @@ async fn paso_verificar_telefono(
         }
         Ok((
             r(
-                "¡Perfecto, te reconozco! Bienvenido de vuelta. ¿En qué te puedo ayudar?",
-                &["Ver servicios", "Agendar una cita", "Ver mi orden"],
+                "¡Perfecto, te reconozco! Bienvenido de vuelta. ¿En qué puedo ayudarte?",
+                &MENU,
             ),
             LIBRE,
         ))
@@ -1299,7 +1349,7 @@ async fn finalizar_registro(
     datos.reiniciar();
 
     let mensaje = format!(
-        "¡Listo, {}! Ya quedaste registrado. Tu código de cliente es {}. ¿En qué te puedo ayudar con el servicio técnico?",
+        "¡Listo, {}! Ya quedaste registrado. Tu código de cliente es {}. ¿En qué puedo ayudarte?",
         nombre, codigo
     );
     // Si venía pidiendo un servicio técnico en /servicios, se sigue con esa solicitud donde se quedó.
@@ -1317,7 +1367,7 @@ async fn finalizar_registro(
         return Ok((r(&mensaje, &["Ir a pagar", "Seguir viendo"]).con_componente(tarjeta), paso));
     }
     let opciones: &[&str] = if sin_correo {
-        &["Ver servicios", "Agendar una cita", "Agregar mi correo"]
+        &["Solicitar un servicio", "Agendar una cita", "Ver catálogo", "Agregar mi correo"]
     } else {
         &MENU
     };

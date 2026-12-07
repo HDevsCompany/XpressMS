@@ -77,6 +77,19 @@ pub fn anotar_fallo(clave: &str) {
     tomar().anotar(clave, Instant::now());
 }
 
+// Cuenta una petición de esta clave y dice si todavía está dentro del límite: devuelve false cuando ya hizo
+// "maximo" peticiones dentro de la "ventana" (esa petición no se cuenta). Es el freno general del chat por
+// dirección de internet; los intentos de identificación usan bloqueado/anotar_fallo, que cuentan solo los fallos.
+pub fn permitir(clave: &str, maximo: usize, ventana: Duration) -> bool {
+    let mut contador = tomar();
+    let ahora = Instant::now();
+    if contador.bloqueado(clave, maximo, ventana, ahora) {
+        return false;
+    }
+    contador.anotar(clave, ahora);
+    true
+}
+
 pub fn limpiar(clave: &str) {
     tomar().limpiar(clave);
 }
@@ -124,5 +137,18 @@ mod pruebas {
         // Mucho tiempo después, al llegar al tope se limpian las claves viejas.
         c.anotar("nueva", inicio + OLVIDO + Duration::from_secs(1));
         assert_eq!(c.fallos.len(), 1);
+    }
+
+    #[test]
+    fn permitir_corta_al_llegar_al_maximo() {
+        let clave = "prueba:permitir:unica";
+        let ventana = Duration::from_secs(60);
+        for _ in 0..3 {
+            assert!(permitir(clave, 3, ventana));
+        }
+        assert!(!permitir(clave, 3, ventana)); // la cuarta dentro de la ventana se frena
+        limpiar(clave);
+        assert!(permitir(clave, 3, ventana));
+        limpiar(clave);
     }
 }

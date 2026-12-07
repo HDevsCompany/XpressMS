@@ -4,6 +4,7 @@
 import { crear } from '../../dom.js';
 import { eliminarProducto } from '../api.js';
 import { confirmar } from '../dialogo.js';
+import { abrirFormularioFicha } from './formulario_ficha.js';
 import { abrirFormularioProducto } from './formulario_producto.js';
 
 // Qué etiqueta lleva el stock: sin unidades se avisa, con pocas se advierte.
@@ -28,6 +29,10 @@ function filaProducto(producto, categorias, mostrarError, recargar) {
   const editar = crear('button', 'boton-secundario', 'Editar');
   editar.type = 'button';
   editar.addEventListener('click', () => abrirFormularioProducto(producto, categorias, recargar));
+  const ficha = crear('button', 'boton-secundario', 'Ficha');
+  ficha.type = 'button';
+  ficha.title = 'Características e imágenes que verá el cliente';
+  ficha.addEventListener('click', () => abrirFormularioFicha(producto, mostrarError, recargar));
   const eliminar = crear('button', 'boton-peligro', 'Eliminar');
   eliminar.type = 'button';
   eliminar.addEventListener('click', async () => {
@@ -45,7 +50,7 @@ function filaProducto(producto, categorias, mostrarError, recargar) {
     }
     recargar();
   });
-  acciones.append(editar, eliminar);
+  acciones.append(editar, ficha, eliminar);
 
   fila.append(texto, acciones);
   return fila;

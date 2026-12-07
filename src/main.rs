@@ -42,7 +42,10 @@ async fn main() {
         return;
     }
 
-    // 4. Define las rutas de la aplicación.
+    // 4. La limpieza periódica de la base de datos (sesiones y códigos vencidos) corre sola en segundo plano.
+    modulos::comun::mantenimiento::iniciar(pool.clone());
+
+    // 4b. Define las rutas de la aplicación.
     let app = Router::new()
         .route("/", get(lienzo))     // el lienzo de Juno: la pantalla principal (templates/lienzo.html)
         .route("/ingreso", get(ingreso)) // la tarjeta de ingreso (cliente o equipo); el lienzo la abre en una ventana
@@ -61,7 +64,9 @@ async fn main() {
         .merge(modulos::panel::rutas::rutas()) // panel interno: /panel
         .merge(modulos::servicio_tecnico::rutas::rutas()) // administración de servicios y equipos: /panel/api/...
         .merge(modulos::servicio_tecnico::rutas_ordenes::rutas()) // órdenes de servicio: /panel/api/ordenes
+        .merge(modulos::atencion::rutas::rutas()) // indicadores, conversaciones, clientes y tablero: /panel/api/indicadores, ...
         .merge(modulos::catalogo::rutas::rutas()) // productos, categorías y apartados: /panel/api/productos, ...
+        .layer(middleware::from_fn(cabeceras_de_seguridad)) // cabeceras que le piden al navegador ser más estricto (ver abajo)
         .layer(middleware::from_fn(sin_cache)) // que el navegador revise static/ en cada visita (así ve los cambios al instante)
         .with_state(pool);           // comparte el pool con todas las rutas para que puedan consultar la base
 
@@ -92,6 +97,31 @@ async fn sin_cache(peticion: Request, siguiente: Next) -> Response {
         respuesta
             .headers_mut()
             .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
+    }
+    respuesta
+}
+
+// Cabeceras de seguridad en TODAS las respuestas. Le piden al navegador que sea más estricto:
+//   - no adivinar el tipo de un archivo (nosniff),
+//   - que la plataforma solo pueda mostrarse dentro de un marco de la misma plataforma (la tarjeta de ingreso lo necesita),
+//   - enviar poco del origen al salir hacia otros sitios,
+//   - no usar cámara, micrófono ni ubicación (la plataforma no los necesita),
+//   - usar siempre https (Render ya lo sirve así).
+async fn cabeceras_de_seguridad(peticion: Request, siguiente: Next) -> Response {
+    let mut respuesta = siguiente.run(peticion).await;
+    let cabeceras = respuesta.headers_mut();
+    for (nombre, valor) in [
+        ("x-content-type-options", "nosniff"),
+        ("x-frame-options", "SAMEORIGIN"),
+        ("referrer-policy", "strict-origin-when-cross-origin"),
+        ("permissions-policy", "camera=(), microphone=(), geolocation=()"),
+        ("content-security-policy", "frame-ancestors 'self'; base-uri 'self'; object-src 'none'"),
+        ("strict-transport-security", "max-age=31536000"),
+    ] {
+        cabeceras.insert(
+            axum::http::HeaderName::from_static(nombre),
+            HeaderValue::from_static(valor),
+        );
     }
     respuesta
 }

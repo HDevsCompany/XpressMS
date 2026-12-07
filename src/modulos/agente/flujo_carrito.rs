@@ -24,12 +24,11 @@ use super::respuesta::{r, Paso, Respuesta};
 use crate::modulos::catalogo::modelo::{Producto, ResultadoPedido};
 use crate::modulos::catalogo::{apartados, repositorio};
 
-const OPCIONES_ANONIMO: [&str; 3] = ["Ya soy cliente", "Registrarme", "Solo estoy de paso"];
+const OPCIONES_ANONIMO: [&str; 3] = super::respuesta::IDENTIFICARSE;
 const OPCIONES_CIERRE: [&str; 2] = ["Pagar ahora", "Apartar y pagar en tienda"];
 const OPCIONES_SEGUIR: [&str; 2] = ["Seguir viendo", "Ir a pagar"];
 const VER_TODO: &str = "Ver todo";
-const MENSAJE_REGISTRO: &str = "Para completar tu pedido primero necesito registrarte: así recibes un código para recogerlo. \
-     Si ya eres cliente, pulsa «Ya soy cliente» y te reconozco con tu documento. Tu carrito se queda guardado.";
+const MENSAJE_REGISTRO: &str = "Para completar tu pedido necesito saber quién eres: así recibes un código para recogerlo. Tu carrito se queda guardado.";
 
 // ---------- Entender la orden (función pura, con pruebas) ----------
 
@@ -404,6 +403,7 @@ async fn apartar_pedido(
             Ok((con_carrito(&texto, &OPCIONES_SEGUIR, &actuales, datos, "carrito"), paso))
         }
         ResultadoPedido::Creado(pedido) => {
+            super::repositorio::marcar_resultado(pool, &conversacion.codigo, "apartado").await?; // indicador: la conversación terminó en un pedido
             datos.carrito.clear();
             let apartados = apartados::listar_pedido_de_cliente(pool, &pedido, &cliente).await?;
             let total: i64 = apartados.iter().map(|a| a_centimos(&a.total)).sum();

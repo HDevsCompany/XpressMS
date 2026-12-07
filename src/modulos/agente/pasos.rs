@@ -63,3 +63,7 @@ pub const PER_CONFIRMAR: &str = "per_confirmar"; // revisa y pide el código por
 pub const PER_CODIGO: &str = "per_codigo"; // escribe el código que le llegó por SMS
 pub const PER_QUITAR_CUAL: &str = "per_quitar_cual"; // elige a quién quitar
 pub const PER_QUITAR_CONFIRMAR: &str = "per_quitar_confirmar"; // confirma que la quita
+
+// Atención y valoración (flujo_atencion.rs): la nota de 1 a 5 y su comentario opcional.
+pub const VALORAR: &str = "valorar"; // elige una nota de 1 a 5
+pub const VALORAR_COMENTARIO: &str = "valorar_comentario"; // deja (o no) un comentario

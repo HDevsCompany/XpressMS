@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<!-- Indicadores: los números del proyecto (tiempo de respuesta, intervención humana, satisfacción y conversión), solo para el Administrador. -->
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Indicadores · H&amp;Devs</title>
+  <link rel="stylesheet" href="/static/css/base.css">
+  <link rel="stylesheet" href="/static/css/panel.css">
+  <link rel="stylesheet" href="/static/css/gestion.css">
+  <link rel="stylesheet" href="/static/css/ordenes.css">
+  <link rel="stylesheet" href="/static/css/atencion.css">
+</head>
+<body class="pagina-panel">
+  <header class="panel-cabecera">
+    <div>
+      <h1>H&amp;Devs · Indicadores</h1>
+      <p id="cabecera-usuario">&nbsp;</p>
+    </div>
+    <div class="cabecera-acciones">
+      <a class="boton-cabecera" href="/panel">Inicio</a>
+      <button id="boton-salir" class="boton-cabecera" type="button">Cerrar sesión</button>
+    </div>
+  </header>
+
+  <main class="panel-contenido panel-ancho">
+    <form id="filtro-periodo" class="barra-filtros">
+      <label>Desde <input id="campo-desde" type="date"></label>
+      <label>Hasta <input id="campo-hasta" type="date"></label>
+      <button class="boton-principal boton-corto" type="submit">Actualizar</button>
+      <button id="boton-30" class="boton-secundario" type="button">Últimos 30 días</button>
+      <button id="boton-csv" class="boton-secundario" type="button">Descargar CSV</button>
+    </form>
+
+    <p id="aviso-error" class="mensaje-error" role="alert" hidden></p>
+    <section id="contenido-indicadores"></section>
+  </main>
+
+  <dialog id="dialogo" class="dialogo dialogo-ancho"></dialog>
+
+  <script type="module" src="/static/js/panel/indicadores.js"></script>
+</body>
+</html>

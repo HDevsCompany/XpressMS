@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<!-- Clientes: los clientes registrados con Juno (Administrador y Vendedor). -->
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Clientes · H&amp;Devs</title>
+  <link rel="stylesheet" href="/static/css/base.css">
+  <link rel="stylesheet" href="/static/css/panel.css">
+  <link rel="stylesheet" href="/static/css/gestion.css">
+  <link rel="stylesheet" href="/static/css/ordenes.css">
+  <link rel="stylesheet" href="/static/css/atencion.css">
+</head>
+<body class="pagina-panel">
+  <header class="panel-cabecera">
+    <div>
+      <h1>H&amp;Devs · Clientes</h1>
+      <p id="cabecera-usuario">&nbsp;</p>
+    </div>
+    <div class="cabecera-acciones">
+      <a class="boton-cabecera" href="/panel">Inicio</a>
+      <button id="boton-salir" class="boton-cabecera" type="button">Cerrar sesión</button>
+    </div>
+  </header>
+
+  <main class="panel-contenido panel-ancho">
+    <form id="filtro-busqueda" class="barra-filtros">
+      <label>Buscar <input id="campo-buscar" type="search" placeholder="Nombre, documento o celular" maxlength="60"></label>
+      <button class="boton-principal boton-corto" type="submit">Buscar</button>
+    </form>
+
+    <p id="aviso-error" class="mensaje-error" role="alert" hidden></p>
+    <section id="vista-clientes"></section>
+  </main>
+
+  <dialog id="dialogo" class="dialogo dialogo-ancho"></dialog>
+
+  <script type="module" src="/static/js/panel/clientes.js"></script>
+</body>
+</html>

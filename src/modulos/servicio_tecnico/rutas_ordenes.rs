@@ -6,6 +6,7 @@
 //   GET /panel/api/ordenes/{codigo}        una orden con su historial y los estados a los que puede pasar
 //   PUT /panel/api/ordenes/{codigo}/tecnico  asigna técnico { tecnico: código o null }   (solo Administrador)
 //   PUT /panel/api/ordenes/{codigo}/estado   cambia el estado { estado, nota? }          (Administrador o Técnico dueño)
+//   PUT /panel/api/ordenes/{codigo}/diagnostico  guarda { diagnostico?, costo? }          (Administrador o Técnico dueño)
 //   GET /panel/api/tecnicos                técnicos disponibles para asignar                (solo Administrador)
 
 use axum::{
@@ -17,7 +18,7 @@ use axum::{
 };
 use sqlx::PgPool;
 
-use super::modelo::{EntradaEstado, EntradaTecnico};
+use super::modelo::{EntradaDiagnostico, EntradaEstado, EntradaTecnico};
 use super::ordenes::{self, Alcance};
 use super::repositorio_ordenes_panel as repositorio;
 use super::rutas::{con_mensaje, error_interno, responder};
@@ -31,6 +32,7 @@ pub fn rutas() -> Router<PgPool> {
         .route("/panel/api/ordenes/{codigo}", get(detalle))
         .route("/panel/api/ordenes/{codigo}/tecnico", put(asignar_tecnico))
         .route("/panel/api/ordenes/{codigo}/estado", put(cambiar_estado))
+        .route("/panel/api/ordenes/{codigo}/diagnostico", put(guardar_diagnostico))
         .route("/panel/api/tecnicos", get(listar_tecnicos))
 }
 
@@ -104,6 +106,22 @@ async fn cambiar_estado(
     };
     responder(
         ordenes::cambiar_estado(&pool, &usuario, &alcance, &codigo, entrada).await,
+        StatusCode::NO_CONTENT,
+    )
+}
+
+async fn guardar_diagnostico(
+    State(pool): State<PgPool>,
+    PersonalAutenticado(usuario): PersonalAutenticado,
+    Path(codigo): Path<String>,
+    Json(entrada): Json<EntradaDiagnostico>,
+) -> Response {
+    let alcance = match alcance_del_personal(&usuario) {
+        Ok(alcance) => alcance,
+        Err(rechazo) => return rechazo,
+    };
+    responder(
+        ordenes::guardar_diagnostico(&pool, &alcance, &codigo, entrada).await,
         StatusCode::NO_CONTENT,
     )
 }

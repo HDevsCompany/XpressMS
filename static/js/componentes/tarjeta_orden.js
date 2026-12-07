@@ -47,7 +47,7 @@ function crearSeguimiento(pasos) {
   return lista;
 }
 
-// "datos" es { codigo?, estado, servicio, equipo?, cita, problema, seguimiento } (lo envía el servidor).
+// "datos" es { codigo?, estado, servicio, equipo?, cita, problema, seguimiento, diagnostico?, costo? } (lo envía el servidor).
 export function mostrarTarjetaOrden(datos) {
   const tarjeta = crear('div', 'orden');
 
@@ -73,6 +73,9 @@ export function mostrarTarjetaOrden(datos) {
   lista.appendChild(crearDato('Cita', datos.cita, 'completo'));
   if (datos.equipo) lista.appendChild(crearDato('Equipo', datos.equipo, 'completo'));
   lista.appendChild(crearDato('Problema', datos.problema, 'completo'));
+  // Lo que encontró el técnico y cuánto cuesta (solo cuando ya se definió).
+  if (datos.diagnostico) lista.appendChild(crearDato('Diagnóstico', datos.diagnostico, 'completo'));
+  if (datos.costo) lista.appendChild(crearDato('Costo', datos.costo, 'completo'));
   tarjeta.appendChild(lista);
 
   // --- Seguimiento ---

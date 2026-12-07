@@ -5,6 +5,15 @@ use sqlx::FromRow;
 
 use crate::modulos::servicio_tecnico::modelo::Hito;
 
+// Una conversación pasada de un cliente, para su historial («Mis conversaciones»).
+#[derive(FromRow, Serialize)]
+pub struct ResumenConversacion {
+    pub token: String,  // con él se vuelve a abrir esa conversación
+    pub titulo: String, // el que le puso el cliente o, si no, el comienzo de su primer mensaje
+    pub fecha: String,  // última actividad, hora de Lima: "03/11/2026 09:05"
+    pub mensajes: i64,  // cuántos mensajes escribió la persona
+}
+
 // Una conversación guardada en Agente.Conversaciones.
 // "FromRow" permite que sqlx llene esta estructura directamente con el resultado de una consulta.
 // Los nombres de los campos deben coincidir con los alias ("as codigo") que se usan en el SQL.
@@ -39,6 +48,8 @@ pub struct Datos {
     pub correo: Option<String>,
     pub cliente_existente: Option<String>, // si el documento ya estaba registrado: su código
     pub intentos: u8,                      // intentos fallidos al verificar identidad
+    pub valoracion_ofrecida: bool,         // Juno ya le ofreció calificar la atención en esta conversación (no se repite)
+    pub desconocidos: u8,                  // veces seguidas que Juno no entendió (a la segunda ofrece una persona del equipo)
     pub servicio_elegido: Option<String>,  // código del servicio que la persona está viendo
     pub equipo_elegido: Option<String>,    // código del tipo de equipo elegido para ese servicio
     pub cita_fecha: Option<String>,        // día elegido para la cita: "2026-11-09"
@@ -80,9 +91,10 @@ impl Datos {
         let carrito = std::mem::take(&mut self.carrito);
         let en_catalogo = self.en_catalogo;
         let en_servicios = self.en_servicios;
+        let valoracion_ofrecida = self.valoracion_ofrecida;
         let solicitud = self.solicitud.take();
         let servicio_elegido = if solicitud.is_some() { self.servicio_elegido.take() } else { None };
-        *self = Datos { carrito, en_catalogo, en_servicios, solicitud, servicio_elegido, ..Default::default() };
+        *self = Datos { carrito, en_catalogo, en_servicios, valoracion_ofrecida, solicitud, servicio_elegido, ..Default::default() };
     }
 }
 
@@ -191,6 +203,8 @@ pub struct ProductoCatalogo {
 //   {"tipo":"consentimiento"}  -> casilla de términos y condiciones
 //   {"tipo":"identidad", ...}  -> credencial (carnet) con los datos encontrados
 //   {"tipo":"servicio", ...}   -> tarjeta con el detalle de un servicio técnico
+//   {"tipo":"servicios", ...}  -> el carrusel de fichas con los servicios para elegir uno (solo en el chat principal)
+//   {"tipo":"ir", destino}     -> el navegador abre esa pantalla (el botón «Ver catálogo» lleva a /catalogo)
 //   {"tipo":"orden", ...}      -> tarjeta de una cita/orden con su seguimiento
 //   {"tipo":"producto", ...}   -> tarjeta con el detalle de un producto
 //   {"tipo":"apartado", ...}   -> tarjeta de un apartado (o su confirmación)
@@ -220,6 +234,14 @@ pub enum Componente {
         tiempo: Option<String>, // "1 día" (si el servicio lo tiene)
         equipo: Option<String>, // el tipo de equipo elegido, "Laptop" (si corresponde)
     },
+    // Pide que el navegador abra otra pantalla de la plataforma (por ejemplo, «/catalogo»). Juno decide; la página solo navega.
+    Ir {
+        destino: String,
+    },
+    Servicios {
+        boton: String, // lo que dice el botón de cada ficha: «Solicitar» o «Ver detalles»
+        servicios: Vec<FichaServicio>,
+    },
     Orden {
         // Código de la orden: solo existe una vez guardada (en la tarjeta de confirmación no se envía).
         #[serde(skip_serializing_if = "Option::is_none")]
@@ -231,6 +253,11 @@ pub enum Componente {
         cita: String,     // "lunes 9 de noviembre · 15:00"
         problema: String, // lo que contó la persona
         seguimiento: Vec<Hito>, // pasos hechos, actual y pendientes (vacío en la confirmación)
+        // Lo que encontró el técnico y cuánto cuesta, cuando ya se definió (en la confirmación no se envían).
+        #[serde(skip_serializing_if = "Option::is_none")]
+        diagnostico: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        costo: Option<String>, // ya listo para mostrar: "S/ 120.00"
     },
     Producto {
         nombre: String,
@@ -279,6 +306,16 @@ pub enum Componente {
         horario: String,         // la nota del horario de atención
         orden: Option<OrdenSolicitud>, // la orden creada (solo en la fase «listo»)
     },
+}
+
+// Una ficha del carrusel de servicios. Al elegirla, el navegador envía el nombre y Juno sigue desde ahí.
+#[derive(Serialize)]
+pub struct FichaServicio {
+    pub nombre: String,
+    pub precio: Option<String>, // "150.00"; None = «A cotizar»
+    pub tiempo: Option<String>, // "1 a 2 días"
+    pub imagen: Option<String>, // la dirección de su imagen; None = se dibuja la ilustración de siempre
+    pub equipos: Vec<String>,   // «Laptop», «PC»
 }
 
 // Un día que la persona puede elegir en el selector de fecha.

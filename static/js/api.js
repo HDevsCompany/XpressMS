@@ -4,6 +4,9 @@
 // Se lanza cuando el servidor ya no reconoce el token (por ejemplo, la conversación no existe).
 export class ErrorSesion extends Error {}
 
+// Se lanza cuando el servidor frena a este navegador por escribir demasiado rápido (429).
+export class ErrorDemasiado extends Error {}
+
 // Envía un JSON por POST y devuelve la respuesta de fetch.
 function enviarJson(ruta, cuerpo) {
   return fetch(ruta, {
@@ -27,6 +30,7 @@ export async function iniciar(token, motivo = null) {
 export async function enviarMensaje(token, texto, accion = null) {
   const respuesta = await enviarJson('/agente/mensaje', { token, texto, accion });
   if (respuesta.status === 404) throw new ErrorSesion();
+  if (respuesta.status === 429) throw new ErrorDemasiado();
   if (!respuesta.ok) throw new Error('Error ' + respuesta.status);
   return respuesta.json();
 }
@@ -80,6 +84,26 @@ export async function nuevaConversacion(token) {
   if (!respuesta.ok) throw new Error('Error ' + respuesta.status);
   const datos = await respuesta.json();
   return datos.token;
+}
+
+// Historial del cliente reconocido: [{ token, titulo, fecha, mensajes }], la más reciente primero.
+export async function historialConversaciones(token) {
+  const respuesta = await enviarJson('/agente/historial', { token });
+  if (!respuesta.ok) throw new Error('Error ' + respuesta.status);
+  const datos = await respuesta.json();
+  return datos.conversaciones;
+}
+
+// Le pone título a una conversación del cliente ("destino" es el token de esa conversación).
+export async function renombrarConversacion(token, destino, titulo) {
+  const respuesta = await enviarJson('/agente/historial/renombrar', { token, destino, titulo });
+  if (!respuesta.ok) throw new Error('Error ' + respuesta.status);
+}
+
+// La quita del historial del cliente.
+export async function eliminarConversacion(token, destino) {
+  const respuesta = await enviarJson('/agente/historial/eliminar', { token, destino });
+  if (!respuesta.ok) throw new Error('Error ' + respuesta.status);
 }
 
 // «Mi perfil y datos»: todo lo que muestra la página (datos, contacto, privacidad, direcciones, personas autorizadas).

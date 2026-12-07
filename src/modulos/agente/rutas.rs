@@ -1,14 +1,19 @@
 // rutas.rs (agente): las "puertas" del chat. Solo reciben JSON, llaman al repositorio y al flujo,
 // y devuelven JSON. No contienen SQL ni textos del agente.
 //
-// Hay dos puertas:
+// Las puertas:
 //   POST /agente/iniciar  -> al abrir el chat: crea la conversación (o recupera la anterior) y
 //                            devuelve el token y los mensajes que ya existían.
 //   POST /agente/sesion   -> el lienzo pregunta si ese token ya es de un cliente reconocido y cómo se llama
 //                            (para saludarlo con su nombre y mostrar su avatar).
 //   POST /agente/nueva    -> «Nueva conversación» de un cliente reconocido: empieza una conversación limpia
 //                            sin perder su identificación.
+//   POST /agente/historial           -> las conversaciones pasadas del cliente reconocido («Mis conversaciones»).
+//   POST /agente/historial/renombrar -> le pone un título a una de ellas.
+//   POST /agente/historial/eliminar  -> la quita del historial.
 //   POST /agente/mensaje  -> cada vez que la persona escribe: guarda su mensaje, responde y guarda la respuesta.
+
+use std::time::Duration;
 
 use axum::{
     extract::State,
@@ -21,11 +26,12 @@ use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
 
 use super::identidad::{self, Agente};
-use super::modelo::{Componente, MensajeGuardado};
+use super::modelo::{Componente, MensajeGuardado, ResumenConversacion};
 use super::identificacion::{self, Resultado};
-use super::{flujo, flujo_carrito, flujo_solicitud, repositorio};
+use super::{flujo, flujo_carrito, flujo_solicitud, limite_intentos, repositorio};
 use crate::modulos::acceso::repositorio as acceso_repo;
 use crate::modulos::comun::formato;
+use crate::modulos::servicio_tecnico::validaciones::limpiar_texto;
 
 // Lo que envía el navegador al abrir la página. "token" es Option porque la primera vez no existe.
 #[derive(Deserialize)]
@@ -119,6 +125,9 @@ pub fn rutas() -> Router<PgPool> {
         .route("/agente/mensaje", post(mensaje))
         .route("/agente/sesion", post(sesion))
         .route("/agente/nueva", post(nueva))
+        .route("/agente/historial", post(historial))
+        .route("/agente/historial/renombrar", post(historial_renombrar))
+        .route("/agente/historial/eliminar", post(historial_eliminar))
         .route("/agente/identificar", post(identificar))
 }
 
@@ -128,11 +137,21 @@ fn error_interno(error: sqlx::Error) -> StatusCode {
     StatusCode::INTERNAL_SERVER_ERROR
 }
 
+// Cuántas peticiones puede hacer una misma conexión por minuto (el uso normal de una persona queda muy por debajo).
+// Sin este freno, un programa podría llenar la base de conversaciones o gastar la consulta de DNI y los SMS.
+const MAX_INICIOS_POR_MINUTO: usize = 30;
+const MAX_MENSAJES_POR_MINUTO: usize = 40;
+const UN_MINUTO: Duration = Duration::from_secs(60);
+
 // POST /agente/iniciar
 async fn iniciar(
     State(pool): State<PgPool>,
+    cabeceras: HeaderMap,
     Json(entrada): Json<IniciarEntrada>,
 ) -> Result<Json<IniciarSalida>, StatusCode> {
+    if !limite_intentos::permitir(&format!("inicio:{}", red_de_origen(&cabeceras)), MAX_INICIOS_POR_MINUTO, UN_MINUTO) {
+        return Err(StatusCode::TOO_MANY_REQUESTS);
+    }
     // 1. Si el navegador trajo un token, buscamos esa conversación; si no, no hay ninguna.
     let existente = match entrada.token {
         Some(token) => repositorio::buscar_por_token(&pool, &token).await.map_err(error_interno)?,
@@ -258,12 +277,96 @@ async fn nueva(
     Ok(Json(NuevaSalida { token }))
 }
 
+// ---------- Historial de conversaciones ----------
+
+// Máximo de conversaciones que se muestran en el historial.
+const MAX_HISTORIAL: i64 = 30;
+
+// Quién pide: el token de su conversación actual. Solo un cliente reconocido tiene historial.
+#[derive(Deserialize)]
+struct HistorialEntrada {
+    token: Option<String>,
+    destino: Option<String>, // el token de la conversación sobre la que se actúa (renombrar o eliminar)
+    titulo: Option<String>,  // el nuevo título (solo al renombrar)
+}
+
+#[derive(Serialize)]
+struct HistorialSalida {
+    conversaciones: Vec<ResumenConversacion>,
+}
+
+// El código del cliente reconocido detrás del token; 401 si no lo hay.
+async fn cliente_de(pool: &PgPool, token: Option<&str>) -> Result<String, StatusCode> {
+    let Some(token) = token else {
+        return Err(StatusCode::UNAUTHORIZED);
+    };
+    repositorio::buscar_por_token(pool, token)
+        .await
+        .map_err(error_interno)?
+        .and_then(|conversacion| conversacion.cliente)
+        .ok_or(StatusCode::UNAUTHORIZED)
+}
+
+// POST /agente/historial
+async fn historial(
+    State(pool): State<PgPool>,
+    Json(entrada): Json<HistorialEntrada>,
+) -> Result<Json<HistorialSalida>, StatusCode> {
+    let cliente = cliente_de(&pool, entrada.token.as_deref()).await?;
+    let conversaciones = repositorio::listar_de_cliente(&pool, &cliente, MAX_HISTORIAL)
+        .await
+        .map_err(error_interno)?;
+    Ok(Json(HistorialSalida { conversaciones }))
+}
+
+// POST /agente/historial/renombrar
+async fn historial_renombrar(
+    State(pool): State<PgPool>,
+    Json(entrada): Json<HistorialEntrada>,
+) -> Result<StatusCode, StatusCode> {
+    let cliente = cliente_de(&pool, entrada.token.as_deref()).await?;
+    let (Some(destino), Some(titulo)) = (entrada.destino.as_deref(), entrada.titulo.as_deref()) else {
+        return Err(StatusCode::BAD_REQUEST);
+    };
+    let titulo = limpiar_texto(titulo, 1, 60).ok_or(StatusCode::BAD_REQUEST)?;
+    let hecho = repositorio::renombrar_de_cliente(&pool, &cliente, destino, &titulo)
+        .await
+        .map_err(error_interno)?;
+    if hecho {
+        Ok(StatusCode::NO_CONTENT)
+    } else {
+        Err(StatusCode::NOT_FOUND)
+    }
+}
+
+// POST /agente/historial/eliminar
+async fn historial_eliminar(
+    State(pool): State<PgPool>,
+    Json(entrada): Json<HistorialEntrada>,
+) -> Result<StatusCode, StatusCode> {
+    let cliente = cliente_de(&pool, entrada.token.as_deref()).await?;
+    let destino = entrada.destino.as_deref().ok_or(StatusCode::BAD_REQUEST)?;
+    let hecho = repositorio::eliminar_de_cliente(&pool, &cliente, destino)
+        .await
+        .map_err(error_interno)?;
+    if hecho {
+        Ok(StatusCode::NO_CONTENT)
+    } else {
+        Err(StatusCode::NOT_FOUND)
+    }
+}
+
 // POST /agente/mensaje
 async fn mensaje(
     State(pool): State<PgPool>,
     cabeceras: HeaderMap,
     Json(entrada): Json<MensajeEntrada>,
 ) -> Result<Json<MensajeSalida>, StatusCode> {
+    // 0. Freno general por conexión (429 = "demasiadas peticiones").
+    if !limite_intentos::permitir(&format!("mensaje:{}", red_de_origen(&cabeceras)), MAX_MENSAJES_POR_MINUTO, UN_MINUTO) {
+        return Err(StatusCode::TOO_MANY_REQUESTS);
+    }
+
     // 1. Validamos el texto: no vacío y no demasiado largo (400 = "petición inválida").
     let texto = entrada.texto.trim();
     if texto.is_empty() || texto.chars().count() > 1000 {

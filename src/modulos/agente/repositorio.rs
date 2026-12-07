@@ -9,7 +9,7 @@
 
 use sqlx::PgPool;
 
-use super::modelo::{Conversacion, Datos, MensajeGuardado};
+use super::modelo::{Conversacion, Datos, MensajeGuardado, ResumenConversacion};
 use crate::modulos::comun::codigos::{generar_codigo, generar_token};
 
 // Crea una conversación nueva con código y token generados por el backend.
@@ -132,4 +132,148 @@ pub async fn vincular_cliente(
     .await?;
 
     Ok(())
+}
+
+// ---------- Indicadores: resultado, intervención humana y valoración ----------
+
+// Anota cómo terminó la conversación. Un resultado "más valioso" reemplaza a uno menor, nunca al revés:
+// consulta < registro < cita / apartado. («derivada» solo se anota si todavía no hay otro resultado.)
+pub async fn marcar_resultado(pool: &PgPool, conversacion: &str, resultado: &str) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "update Agente.Conversaciones \
+         set ConversacionesResultado = $1::text \
+         where ConversacionesCodigo = $2 \
+           and (ConversacionesResultado is null \
+                or coalesce(array_position(array['derivada','consulta','registro','cita','apartado'], ConversacionesResultado), 0) \
+                   < coalesce(array_position(array['derivada','consulta','registro','cita','apartado'], $1::text), 0))",
+    )
+    .bind(resultado)
+    .bind(conversacion)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+// La persona pidió hablar con alguien del equipo: queda marcada para que el personal la atienda desde el panel.
+pub async fn pedir_persona(pool: &PgPool, conversacion: &str) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "update Agente.Conversaciones \
+         set ConversacionesIntervencionHumana = 'S', \
+             ConversacionesIntervencionFecha = coalesce(ConversacionesIntervencionFecha, now()), \
+             ConversacionesIntervencionAtendida = null, \
+             ConversacionesIntervencionUsuario = null \
+         where ConversacionesCodigo = $1",
+    )
+    .bind(conversacion)
+    .execute(pool)
+    .await?;
+    marcar_resultado(pool, conversacion, "derivada").await
+}
+
+// ¿Tiene sentido pedirle una valoración? Solo si aún no la dio y ya escribió al menos "minimo" mensajes.
+pub async fn valoracion_pendiente(pool: &PgPool, conversacion: &str, minimo: i64) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar::<_, bool>(
+        "select c.ConversacionesValoracion is null \
+            and (select count(*) from Agente.Mensajes m where m.MensajesConversacion = c.ConversacionesCodigo and m.MensajesEmisor = 'P') >= $2 \
+         from Agente.Conversaciones c where c.ConversacionesCodigo = $1",
+    )
+    .bind(conversacion)
+    .bind(minimo)
+    .fetch_optional(pool)
+    .await
+    .map(|fila| fila.unwrap_or(false))
+}
+
+// Guarda la nota de 1 a 5 (la base de datos rechaza otro valor). Solo se acepta una vez por conversación.
+pub async fn guardar_valoracion(pool: &PgPool, conversacion: &str, nota: i16) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "update Agente.Conversaciones \
+         set ConversacionesValoracion = $1, ConversacionesValoracionFecha = now() \
+         where ConversacionesCodigo = $2 and ConversacionesValoracion is null",
+    )
+    .bind(nota)
+    .bind(conversacion)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+// Guarda el comentario opcional que acompaña a la valoración.
+pub async fn guardar_comentario_valoracion(pool: &PgPool, conversacion: &str, comentario: &str) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "update Agente.Conversaciones set ConversacionesValoracionComentario = $1 \
+         where ConversacionesCodigo = $2 and ConversacionesValoracion is not null",
+    )
+    .bind(comentario)
+    .bind(conversacion)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+// ---------- Historial de conversaciones del cliente ----------
+
+// Las conversaciones del cliente en las que escribió algo, la más reciente primero. No incluye las de las ventanas
+// de Juno de la tienda y de servicios (son conversaciones aparte) ni las que el cliente eliminó.
+pub async fn listar_de_cliente(
+    pool: &PgPool,
+    cliente: &str,
+    limite: i64,
+) -> Result<Vec<ResumenConversacion>, sqlx::Error> {
+    sqlx::query_as::<_, ResumenConversacion>(
+        "select c.ConversacionesToken::text as token, \
+                coalesce(c.ConversacionesTitulo, \
+                         (select left(m.MensajesTexto, 40) from Agente.Mensajes m \
+                          where m.MensajesConversacion = c.ConversacionesCodigo and m.MensajesEmisor = 'P' \
+                          order by m.MensajesFecha limit 1), \
+                         'Conversación')::text as titulo, \
+                to_char(c.ConversacionesFechaActividad at time zone 'America/Lima', 'DD/MM/YYYY HH24:MI') as fecha, \
+                (select count(*) from Agente.Mensajes m \
+                 where m.MensajesConversacion = c.ConversacionesCodigo and m.MensajesEmisor = 'P') as mensajes \
+         from Agente.Conversaciones c \
+         where c.ConversacionesCliente = $1 and c.ConversacionesEstado = 'A' \
+           and coalesce(c.ConversacionesDatos->>'en_servicios', 'false') <> 'true' \
+           and coalesce(c.ConversacionesDatos->>'en_catalogo', 'false') <> 'true' \
+           and exists (select 1 from Agente.Mensajes m \
+                       where m.MensajesConversacion = c.ConversacionesCodigo and m.MensajesEmisor = 'P') \
+         order by c.ConversacionesFechaActividad desc \
+         limit $2",
+    )
+    .bind(cliente)
+    .bind(limite)
+    .fetch_all(pool)
+    .await
+}
+
+// Le pone título a una conversación del cliente. Devuelve false si esa conversación no es suya.
+pub async fn renombrar_de_cliente(
+    pool: &PgPool,
+    cliente: &str,
+    token: &str,
+    titulo: &str,
+) -> Result<bool, sqlx::Error> {
+    let resultado = sqlx::query(
+        "update Agente.Conversaciones set ConversacionesTitulo = $3 \
+         where ConversacionesToken = $2 and ConversacionesCliente = $1 and ConversacionesEstado = 'A'",
+    )
+    .bind(cliente)
+    .bind(token)
+    .bind(titulo)
+    .execute(pool)
+    .await?;
+    Ok(resultado.rows_affected() > 0)
+}
+
+// El cliente elimina una conversación de su historial. No se borra la fila (sigue contando en los indicadores):
+// solo deja de mostrarse y de poder abrirse. Devuelve false si esa conversación no es suya.
+pub async fn eliminar_de_cliente(pool: &PgPool, cliente: &str, token: &str) -> Result<bool, sqlx::Error> {
+    let resultado = sqlx::query(
+        "update Agente.Conversaciones set ConversacionesEstado = 'E' \
+         where ConversacionesToken = $2 and ConversacionesCliente = $1 and ConversacionesEstado = 'A'",
+    )
+    .bind(cliente)
+    .bind(token)
+    .execute(pool)
+    .await?;
+    Ok(resultado.rows_affected() > 0)
 }

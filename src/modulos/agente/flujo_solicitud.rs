@@ -25,7 +25,7 @@ use super::pasos::{
     CITA_CONFIRMAR, CITA_FECHA, CITA_HORA, CITA_PROBLEMA, ELEGIR_EQUIPO, ELEGIR_ORDEN, ELEGIR_SERVICIO, LIBRE,
     CANCELAR_CITA, CATALOGO,
 };
-use super::respuesta::{r, Paso, MENU};
+use super::respuesta::{r, Paso, IDENTIFICARSE, MENU};
 use crate::modulos::comun::{fechas, formato};
 use crate::modulos::servicio_tecnico::modelo::Servicio;
 use crate::modulos::servicio_tecnico::{agenda, repositorio, repositorio_ordenes};
@@ -36,8 +36,6 @@ pub const CODIGO_DIAGNOSTICO: &str = "DIAGNOSTI";
 
 pub const MODO_SERVICIO: &str = "servicio";
 pub const MODO_DIAGNOSTICO: &str = "diagnostico";
-
-const OPCIONES_ANONIMO: [&str; 3] = ["Ya soy cliente", "Registrarme", "Solo estoy de paso"];
 
 // ---------- Entender la orden (función pura, con pruebas) ----------
 
@@ -62,7 +60,8 @@ pub fn entender(texto: &str) -> Option<Orden> {
         return Some(Orden::Duda(resto.trim().to_string()));
     }
     match normal {
-        "solicitar un servicio tecnico" => Some(Orden::Elegir),
+        // «Solicitar un servicio» es el botón corto de Juno; «…técnico» es el de la página /servicios.
+        "solicitar un servicio" | "solicitar servicio" | "solicitar un servicio tecnico" => Some(Orden::Elegir),
         "agendar cita de diagnostico" | "agendar una cita de diagnostico" => Some(Orden::Diagnostico),
         "cancelar solicitud" => Some(Orden::Cancelar),
         _ => None,
@@ -114,7 +113,7 @@ pub async fn atender(
         return Ok(None);
     };
     let paso = match orden {
-        Orden::Elegir => elegir(pool, conversacion, datos).await?,
+        Orden::Elegir => elegir(pool, datos).await?,
         Orden::Servicio(nombre) => servicio_nombrado(pool, conversacion, datos, &nombre).await?,
         Orden::Diagnostico => diagnostico(pool, conversacion, datos).await?,
         Orden::Duda(nombre) => duda(pool, conversacion, &nombre).await?,
@@ -134,25 +133,29 @@ fn empezar(datos: &mut Datos, modo: &str) {
     datos.orden_en_vista = None;
 }
 
-// Sin registro no hay a quién asociarle la orden ni cómo hacerle seguimiento. Lo elegido se queda guardado.
-fn pedir_identidad() -> Paso {
-    (
-        r(
-            "Para dejarte la cita primero necesito saber quién eres: así recibes un código para seguir tu equipo. \
-             Si ya eres cliente, pulsa «Ya soy cliente» y te reconozco con tu documento. Lo que elegiste se queda guardado.",
-            &OPCIONES_ANONIMO,
+// Sin registro no hay a quién asociarle la orden ni cómo hacerle seguimiento, así que se pide justo cuando hace falta: después de que la
+// persona eligió el servicio. Lo elegido se queda guardado y se retoma apenas se identifica.
+pub(super) fn pedir_identidad(servicio: Option<&str>) -> Paso {
+    let texto = match servicio {
+        Some(nombre) => format!(
+            "Perfecto, vamos con «{}». Para continuar necesito saber quién eres: así recibes un código para seguir tu servicio.",
+            nombre
         ),
-        LIBRE,
-    )
+        None => "Para continuar necesito saber quién eres: así recibes un código para seguir tu servicio.".to_string(),
+    };
+    (r(&texto, &IDENTIFICARSE), LIBRE)
 }
 
-// «Solicitar un servicio técnico»: Juno muestra los servicios para que la persona elija.
-async fn elegir(pool: &PgPool, conversacion: &Conversacion, datos: &mut Datos) -> Result<Paso, sqlx::Error> {
+// «Solicitar un servicio»: Juno muestra los servicios para que la persona elija (o escriba el nombre). Ver la lista es público:
+// solo se pide identificarse después de elegir.
+async fn elegir(pool: &PgPool, datos: &mut Datos) -> Result<Paso, sqlx::Error> {
     empezar(datos, MODO_SERVICIO);
-    if conversacion.cliente.is_none() {
-        return Ok(pedir_identidad());
-    }
-    flujo_servicios::mostrar_lista_con_texto(pool, "¿Qué servicio necesitas? Elígelo aquí o en la página:").await
+    let mensaje = if datos.en_servicios {
+        "¿Qué servicio necesitas? Elígelo aquí o en la página:"
+    } else {
+        "¿Qué servicio necesitas? Elige uno o escríbelo con tus palabras."
+    };
+    flujo_servicios::mostrar_lista_con_texto(pool, datos, mensaje).await
 }
 
 // «Solicitar servicio: CAMBIO DE PANTALLA»: el servicio ya viene elegido.
@@ -165,20 +168,15 @@ async fn servicio_nombrado(
     empezar(datos, MODO_SERVICIO);
     let servicios = repositorio::listar_servicios(pool).await?;
     let Some(servicio) = buscar(&servicios, nombre) else {
-        if conversacion.cliente.is_none() {
-            return Ok(pedir_identidad());
-        }
         return flujo_servicios::mostrar_lista_con_texto(
             pool,
+            datos,
             "No encontré ese servicio, puede que ya no esté disponible. Elige uno de la lista:",
         )
         .await;
     };
-    if conversacion.cliente.is_none() {
-        datos.servicio_elegido = Some(servicio.codigo.clone());
-        return Ok(pedir_identidad());
-    }
-    flujo_servicios::presentar_servicio(pool, datos, servicio).await
+    // Si todavía no se identificó, presentar_servicio le pide quién es (con el servicio ya guardado).
+    flujo_servicios::presentar_servicio(pool, conversacion, datos, servicio).await
 }
 
 // «Agendar cita de diagnóstico»: la orden es del servicio «Diagnóstico de equipo».
@@ -194,11 +192,7 @@ async fn diagnostico(pool: &PgPool, conversacion: &Conversacion, datos: &mut Dat
         ));
     };
     empezar(datos, MODO_DIAGNOSTICO);
-    if conversacion.cliente.is_none() {
-        datos.servicio_elegido = Some(servicio.codigo.clone());
-        return Ok(pedir_identidad());
-    }
-    flujo_servicios::presentar_servicio(pool, datos, &servicio).await
+    flujo_servicios::presentar_servicio(pool, conversacion, datos, &servicio).await
 }
 
 // «Preguntarle a Juno» en la ficha de un servicio: Juno dice lo que sabe (precio base y tiempo) y deja la conversación abierta,
@@ -231,7 +225,7 @@ fn cancelar(datos: &mut Datos) -> Paso {
     let texto = if habia {
         "Listo, dejé tu solicitud. Cuando quieras, empezamos de nuevo."
     } else {
-        "No tienes ninguna solicitud en curso. ¿En qué te puedo ayudar?"
+        "No tienes ninguna solicitud en curso. ¿En qué puedo ayudarte?"
     };
     (r(texto, &MENU), LIBRE)
 }
@@ -284,7 +278,7 @@ pub async fn estado(
     if paso_anterior == CITA_CONFIRMAR {
         if let (
             Some(modo),
-            Some(Componente::Orden { codigo: Some(codigo), estado, servicio, equipo, cita, problema, seguimiento }),
+            Some(Componente::Orden { codigo: Some(codigo), estado, servicio, equipo, cita, problema, seguimiento, .. }),
         ) = (datos.solicitud.clone(), componente)
         {
             datos.solicitud = None;
@@ -447,6 +441,7 @@ mod pruebas {
     fn entiende_las_ordenes_de_la_pagina() {
         assert_eq!(entender("Solicitar servicio: CAMBIO DE PANTALLA"), Some(Orden::Servicio("cambio de pantalla".to_string())));
         assert_eq!(entender("Solicitar un servicio técnico"), Some(Orden::Elegir));
+        assert_eq!(entender("Solicitar un servicio"), Some(Orden::Elegir));
         assert_eq!(entender("Agendar cita de diagnóstico"), Some(Orden::Diagnostico));
         assert_eq!(entender("Cancelar solicitud"), Some(Orden::Cancelar));
         assert_eq!(

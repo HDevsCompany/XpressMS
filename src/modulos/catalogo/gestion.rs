@@ -5,9 +5,9 @@
 
 use sqlx::PgPool;
 
-use super::modelo::{EntradaCategoria, EntradaProducto, Resultado};
+use super::modelo::{EntradaCategoria, EntradaProducto, FichaPanel, Resultado};
 use super::repositorio_gestion as repositorio;
-use super::validaciones::{validar_categoria, validar_producto, DatosProducto};
+use super::validaciones::{validar_categoria, validar_ficha, validar_producto, DatosProducto};
 use crate::modulos::comun::codigos::generar_codigo;
 use crate::modulos::servicio_tecnico::gestion::Gestion;
 
@@ -99,4 +99,24 @@ pub async fn eliminar_producto(pool: &PgPool, codigo: &str) -> Result<Gestion, s
         "un producto",
         "Ese producto tiene apartados pendientes. Entrégalos o cancélalos primero.",
     ))
+}
+
+// ---------- Ficha del producto ----------
+
+// La ficha para editarla (None si el producto no existe).
+pub async fn obtener_ficha(pool: &PgPool, producto: &str) -> Result<Option<FichaPanel>, sqlx::Error> {
+    repositorio::obtener_ficha(pool, producto).await
+}
+
+pub async fn guardar_ficha(
+    pool: &PgPool,
+    producto: &str,
+    entrada: FichaPanel,
+) -> Result<Gestion, sqlx::Error> {
+    let ficha = match validar_ficha(entrada) {
+        Ok(ficha) => ficha,
+        Err(mensaje) => return Ok(Gestion::Invalido(mensaje)),
+    };
+    let resultado = repositorio::guardar_ficha(pool, producto, &ficha).await?;
+    Ok(traducir(resultado, "una ficha", ""))
 }

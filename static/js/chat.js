@@ -7,17 +7,21 @@
 // La conversación se crea en el servidor recién cuando la persona escribe por primera vez (o si ya traía una guardada
 // en este navegador): quien solo entra a mirar no deja nada en la base de datos.
 
-import { ErrorSesion, datosDeSesion, enviarMensaje, iniciar, nuevaConversacion } from './api.js';
+import { ErrorDemasiado, ErrorSesion, datosDeSesion, enviarMensaje, iniciar, nuevaConversacion } from './api.js';
 import {
   borrarTema,
   borrarToken,
+  esVisitaNueva,
   guardarToken,
+  hayAlgoPendiente,
   leerToken,
   tomarDestino,
   tomarMensajePendiente,
+  tomarAbrirHistorial,
   tomarNuevaConversacion,
 } from './almacen.js';
 import { agregarBurbuja, agregarSaludo, fijarAgente, limpiarOpciones, mostrarOpciones } from './burbujas.js';
+import { mostrarCarruselServicios } from './componentes/carrusel_servicios.js';
 import { mostrarCargando } from './componentes/cargando.js';
 import { mostrarConsentimiento } from './componentes/consentimiento.js';
 import { mostrarTarjetaApartado } from './componentes/tarjeta_apartado.js';
@@ -27,6 +31,7 @@ import { mostrarTarjetaProducto } from './componentes/tarjeta_producto.js';
 import { mostrarTarjetaServicio } from './componentes/tarjeta_servicio.js';
 import { pausa } from './dom.js';
 import { cerrarMenu, iniciarMenu, mostrarCliente, mostrarVisitante } from './menu.js';
+import { abrirHistorial } from './historial.js';
 import { abrirIngreso } from './publico/ingreso.js';
 
 const cuerpo = document.body;
@@ -106,6 +111,14 @@ function mostrarComponente(componente) {
     if (!sesion.reconocido) actualizarSesion();
   } else if (componente.tipo === 'servicio') {
     mostrarTarjetaServicio(componente);
+  } else if (componente.tipo === 'ir') {
+    // Juno pide abrir otra pantalla: se deja leer su mensaje un instante y se navega (solo a páginas de la propia plataforma).
+    if (typeof componente.destino === 'string' && componente.destino.startsWith('/') && !componente.destino.startsWith('//')) {
+      setTimeout(() => location.assign(componente.destino), 900);
+    }
+  } else if (componente.tipo === 'servicios') {
+    // El carrusel: al tocar una ficha, se envía el nombre del servicio como si la persona lo hubiera escrito.
+    mostrarCarruselServicios(componente, (nombre) => enviar(nombre));
   } else if (componente.tipo === 'orden') {
     mostrarTarjetaOrden(componente);
   } else if (componente.tipo === 'producto') {
@@ -190,6 +203,8 @@ async function enviar(texto, accion = null) {
         token = null;
         conversacionLista = false;
         agregarBurbuja('agente', 'Se perdió esta conversación. Escríbeme de nuevo y empezamos otra.');
+      } else if (error instanceof ErrorDemasiado) {
+        agregarBurbuja('agente', 'Vas muy rápido para mí. Espera un momento y escríbeme de nuevo.');
       } else {
         agregarBurbuja('agente', 'Ups, no pude conectarme. Intenta de nuevo en un momento.');
       }
@@ -234,6 +249,38 @@ async function nuevaConversacionPedida() {
   enfocarCaja();
 }
 
+// «Mis conversaciones»: la ventana del historial. Abrir una conversación pasada la retoma tal como quedó.
+async function abrirConversacionGuardada(tokenElegido) {
+  if (ocupado) return;
+  token = tokenElegido;
+  guardarToken(token);
+  conversacionLista = false;
+  esperaSiguiente = null;
+  try {
+    await prepararConversacion();
+  } catch {
+    agregarBurbuja('agente', 'Ups, no pude abrir esa conversación. Intenta de nuevo en un momento.');
+  }
+}
+
+// Se eliminó la conversación que estaba abierta: el cliente sigue con otra, limpia, y vuelve a la bienvenida.
+function conversacionActualEliminada(tokenNuevo) {
+  token = tokenNuevo;
+  guardarToken(token);
+  conversacionLista = false;
+  esperaSiguiente = null;
+  volverALaBienvenida();
+}
+
+function mostrarHistorial() {
+  if (!sesion.reconocido || !token) return;
+  abrirHistorial({
+    leerToken: () => token,
+    alAbrir: abrirConversacionGuardada,
+    alCambiarActual: conversacionActualEliminada,
+  });
+}
+
 // «Cerrar sesión»: este navegador olvida al cliente (sus datos no se borran de la base de datos).
 function cerrarSesion() {
   borrarToken();
@@ -244,6 +291,7 @@ function cerrarSesion() {
 iniciarMenu({
   alElegir: (mensaje) => enviar(mensaje),
   alNueva: nuevaConversacionPedida,
+  alHistorial: mostrarHistorial,
   alIngresar: () => abrirIngreso({ lado: 'cliente' }),
   alSalir: cerrarSesion,
 });
@@ -262,6 +310,25 @@ formulario.addEventListener('submit', (evento) => {
   enviar(texto);
 });
 
+// Deja atrás la conversación anterior sin perder a quien ya está reconocido: el cliente sigue siendo él, con una conversación nueva;
+// el visitante simplemente la olvida.
+async function empezarDeCero() {
+  try {
+    await actualizarSesion();
+    if (sesion.reconocido) {
+      token = await nuevaConversacion(token);
+      guardarToken(token);
+    } else {
+      borrarToken();
+      token = null;
+    }
+  } catch {
+    return; // sin conexión: se deja todo como estaba
+  }
+  conversacionLista = false;
+  esperaSiguiente = null;
+}
+
 // ---------- Al abrir la pantalla ----------
 // La tarjeta de ingreso manda por dónde llegó la persona (/chat?motivo=registro o =mirar): con «registro», Juno abre
 // la conversación con la casilla de términos; con «mirar» (o sin nada) se ve la bienvenida.
@@ -270,6 +337,10 @@ async function arrancar() {
   if (motivo) history.replaceState(null, '', location.pathname); // la dirección vuelve a la normal (recargar no repite el saludo)
 
   mostrarSesion(); // visitante por defecto; se corrige enseguida si el navegador trae un cliente reconocido
+
+  // Una visita nueva (pestaña nueva, otro día) empieza desde la bienvenida, no donde se quedó la última conversación.
+  const visitaNueva = esVisitaNueva();
+  if (visitaNueva && token && !motivo && !hayAlgoPendiente()) await empezarDeCero();
 
   // Se abre la conversación ahora solo si ya había una guardada o si viene a registrarse.
   if (token || motivo === 'registro') {
@@ -287,6 +358,7 @@ async function arrancar() {
     location.replace(destino); // acababa de iniciar sesión desde el perfil, la tienda o los servicios: vuelve a esa página
     return;
   }
+  if (tomarAbrirHistorial()) mostrarHistorial();
   if (tomarNuevaConversacion()) await nuevaConversacionPedida();
   const pendiente = tomarMensajePendiente();
   if (pendiente) {

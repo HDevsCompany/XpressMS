@@ -9,7 +9,8 @@ use sqlx::error::ErrorKind;
 use sqlx::PgPool;
 
 use super::apartados::PENDIENTE;
-use super::modelo::{CategoriaPanel, Resultado};
+use super::modelo::{CaracteristicaPanel, CategoriaPanel, FichaPanel, ImagenPanel, Resultado};
+use crate::modulos::comun::codigos::generar_codigo;
 use super::validaciones::DatosProducto;
 
 // ¿El error de la base es "ya existe un registro con ese valor único"?
@@ -199,4 +200,104 @@ pub async fn eliminar_producto(pool: &PgPool, codigo: &str) -> Result<Resultado,
     .fetch_one(pool)
     .await?;
     Ok(if existe { Resultado::EnUso } else { Resultado::NoEncontrado })
+}
+
+// ---------------------------------------------------------------------------------------------
+// Ficha del producto (características e imágenes)
+// ---------------------------------------------------------------------------------------------
+
+// La ficha tal como está guardada, para editarla. None si el producto no existe o fue eliminado.
+pub async fn obtener_ficha(pool: &PgPool, producto: &str) -> Result<Option<FichaPanel>, sqlx::Error> {
+    let existe: Option<(String,)> = sqlx::query_as(
+        "select ProductosCodigo::text from Catalogo.Productos where ProductosCodigo = $1 and ProductosEstado = 'A'",
+    )
+    .bind(producto)
+    .fetch_optional(pool)
+    .await?;
+    if existe.is_none() {
+        return Ok(None);
+    }
+    let caracteristicas = sqlx::query_as::<_, CaracteristicaPanel>(
+        "select CaracteristicasGrupo as grupo, CaracteristicasTitulo as titulo, \
+                CaracteristicasValor as valor, CaracteristicasIcono as icono \
+         from Catalogo.Caracteristicas \
+         where CaracteristicasProducto = $1 and CaracteristicasEstado = 'A' \
+         order by CaracteristicasOrden, CaracteristicasTitulo",
+    )
+    .bind(producto)
+    .fetch_all(pool)
+    .await?;
+    let imagenes = sqlx::query_as::<_, ImagenPanel>(
+        "select ImagenesEtiqueta as etiqueta, ImagenesUrl as url \
+         from Catalogo.Imagenes \
+         where ImagenesProducto = $1 and ImagenesEstado = 'A' \
+         order by ImagenesOrden",
+    )
+    .bind(producto)
+    .fetch_all(pool)
+    .await?;
+    Ok(Some(FichaPanel { caracteristicas, imagenes }))
+}
+
+// Reemplaza TODA la ficha del producto por la que llega (ya revisada), en una sola transacción: o se guarda
+// completa o no se toca nada. El orden en que vienen es el orden en que se muestran.
+pub async fn guardar_ficha(
+    pool: &PgPool,
+    producto: &str,
+    ficha: &FichaPanel,
+) -> Result<Resultado, sqlx::Error> {
+    let mut tx = pool.begin().await?;
+    let existe: Option<(String,)> = sqlx::query_as(
+        "select ProductosCodigo::text from Catalogo.Productos \
+         where ProductosCodigo = $1 and ProductosEstado = 'A' for update",
+    )
+    .bind(producto)
+    .fetch_optional(&mut *tx)
+    .await?;
+    if existe.is_none() {
+        return Ok(Resultado::NoEncontrado);
+    }
+
+    sqlx::query("delete from Catalogo.Caracteristicas where CaracteristicasProducto = $1")
+        .bind(producto)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("delete from Catalogo.Imagenes where ImagenesProducto = $1")
+        .bind(producto)
+        .execute(&mut *tx)
+        .await?;
+
+    for (orden, c) in ficha.caracteristicas.iter().enumerate() {
+        sqlx::query(
+            "insert into Catalogo.Caracteristicas \
+                (CaracteristicasCodigo, CaracteristicasProducto, CaracteristicasGrupo, CaracteristicasTitulo, \
+                 CaracteristicasValor, CaracteristicasIcono, CaracteristicasOrden) \
+             values ($1, $2, $3, $4, $5, $6, $7)",
+        )
+        .bind(generar_codigo())
+        .bind(producto)
+        .bind(&c.grupo)
+        .bind(&c.titulo)
+        .bind(&c.valor)
+        .bind(&c.icono)
+        .bind(orden as i32)
+        .execute(&mut *tx)
+        .await?;
+    }
+    for (orden, i) in ficha.imagenes.iter().enumerate() {
+        sqlx::query(
+            "insert into Catalogo.Imagenes \
+                (ImagenesCodigo, ImagenesProducto, ImagenesEtiqueta, ImagenesUrl, ImagenesOrden) \
+             values ($1, $2, $3, $4, $5)",
+        )
+        .bind(generar_codigo())
+        .bind(producto)
+        .bind(&i.etiqueta)
+        .bind(&i.url)
+        .bind(orden as i32)
+        .execute(&mut *tx)
+        .await?;
+    }
+    tx.commit().await?;
+    Ok(Resultado::Hecho)
 }

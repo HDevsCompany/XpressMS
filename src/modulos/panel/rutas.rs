@@ -6,6 +6,9 @@
 //   GET /panel/ordenes    -> órdenes de servicio (Administrador y Técnico)
 //   GET /panel/productos  -> productos y categorías (Administrador y Vendedor)
 //   GET /panel/apartados  -> productos apartados por clientes (Administrador y Vendedor)
+//   GET /panel/indicadores    -> indicadores del proyecto: tiempo de respuesta, satisfacción, conversión (Administrador)
+//   GET /panel/conversaciones -> conversaciones con Juno y quienes piden hablar con una persona (Administrador y Vendedor)
+//   GET /panel/clientes       -> clientes registrados (Administrador y Vendedor)
 //
 // La página es la misma para todos; sus datos (nombre, roles) los pide el navegador a /acceso/personal/yo,
 // y el backend sigue siendo quien decide qué puede hacer cada rol en cada ruta de datos (/panel/api/...).
@@ -30,6 +33,9 @@ pub fn rutas() -> Router<PgPool> {
         .route("/panel/ordenes", get(pagina_ordenes))
         .route("/panel/productos", get(pagina_productos))
         .route("/panel/apartados", get(pagina_apartados))
+        .route("/panel/indicadores", get(pagina_indicadores))
+        .route("/panel/conversaciones", get(pagina_conversaciones))
+        .route("/panel/clientes", get(pagina_clientes))
 }
 
 fn error_interno(error: sqlx::Error) -> Response {
@@ -107,6 +113,33 @@ async fn pagina_apartados(State(pool): State<PgPool>, cabeceras: HeaderMap) -> R
         &cabeceras,
         &[ROL_ADMIN, ROL_VENDEDOR],
         include_str!("../../../templates/panel/apartados.html"),
+    )
+    .await
+}
+
+// GET /panel/indicadores (solo el Administrador)
+async fn pagina_indicadores(State(pool): State<PgPool>, cabeceras: HeaderMap) -> Response {
+    pagina_de_roles(&pool, &cabeceras, &[ROL_ADMIN], include_str!("../../../templates/panel/indicadores.html")).await
+}
+
+// GET /panel/conversaciones (el Administrador y el Vendedor atienden a quienes piden hablar con una persona)
+async fn pagina_conversaciones(State(pool): State<PgPool>, cabeceras: HeaderMap) -> Response {
+    pagina_de_roles(
+        &pool,
+        &cabeceras,
+        &[ROL_ADMIN, ROL_VENDEDOR],
+        include_str!("../../../templates/panel/conversaciones.html"),
+    )
+    .await
+}
+
+// GET /panel/clientes (el Administrador y el Vendedor)
+async fn pagina_clientes(State(pool): State<PgPool>, cabeceras: HeaderMap) -> Response {
+    pagina_de_roles(
+        &pool,
+        &cabeceras,
+        &[ROL_ADMIN, ROL_VENDEDOR],
+        include_str!("../../../templates/panel/clientes.html"),
     )
     .await
 }

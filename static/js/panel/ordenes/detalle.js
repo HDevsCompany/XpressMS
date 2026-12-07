@@ -3,7 +3,7 @@
 // esta ventana solo muestra los botones que el servidor dice que corresponden.
 
 import { crear } from '../../dom.js';
-import { asignarTecnico, cambiarEstadoOrden, detalleOrden, listarTecnicos } from '../api.js';
+import { asignarTecnico, cambiarEstadoOrden, detalleOrden, guardarDiagnosticoOrden, listarTecnicos } from '../api.js';
 import { abrirDialogo, cerrarDialogo, confirmar } from '../dialogo.js';
 import { nombrePersona, textoCita } from './formato.js';
 
@@ -35,7 +35,7 @@ export async function abrirDetalleOrden(codigo, contexto) {
     return;
   }
 
-  const { orden, historial, siguientes } = resultado.datos;
+  const { orden, historial, siguientes, avisos = [] } = resultado.datos;
   const terminada = siguientes.length === 0;
   const cuerpo = crear('div', 'dialogo-cuerpo');
 
@@ -78,11 +78,29 @@ export async function abrirDetalleOrden(codigo, contexto) {
   }
   cuerpo.append(bloqueTecnico);
 
+  // --- Diagnóstico y costo ---
+  cuerpo.append(dibujarDiagnostico(orden, terminada, contexto, avisar));
+
   // --- Cambiar el estado ---
   if (!terminada) {
     cuerpo.append(dibujarCambioDeEstado(orden, siguientes, contexto, avisar));
   }
   cuerpo.append(mensaje);
+
+  // --- Avisos por SMS al cliente ---
+  if (avisos.length > 0) {
+    const bloqueAvisos = crear('section', 'orden-seccion');
+    bloqueAvisos.append(crear('h3', '', 'Avisos por SMS'));
+    const listaAvisos = crear('ul', 'orden-avisos');
+    for (const aviso of avisos) {
+      const texto = aviso.enviado ? 'Enviado' : 'No se pudo enviar: llama al cliente';
+      const item = crear('li', aviso.enviado ? 'aviso-ok' : 'aviso-fallo', aviso.estado + ' · ' + aviso.fecha + ' · ' + texto);
+      if (!aviso.enviado && aviso.detalle) item.title = aviso.detalle;
+      listaAvisos.append(item);
+    }
+    bloqueAvisos.append(listaAvisos);
+    cuerpo.append(bloqueAvisos);
+  }
 
   // --- Historial ---
   const bloqueHistorial = crear('section', 'orden-seccion');
@@ -110,6 +128,60 @@ export async function abrirDetalleOrden(codigo, contexto) {
   cuerpo.append(pie);
 
   abrirDialogo(cuerpo);
+}
+
+// El diagnóstico y el costo: el cliente los ve en su seguimiento. Si la orden terminó, solo se leen.
+function dibujarDiagnostico(orden, terminada, contexto, avisar) {
+  const bloque = crear('section', 'orden-seccion');
+  bloque.append(crear('h3', '', 'Diagnóstico y costo'));
+
+  if (terminada) {
+    bloque.append(crear('p', '', orden.diagnostico || 'Sin diagnóstico registrado.'));
+    bloque.append(crear('p', '', orden.costo ? 'Costo: S/ ' + orden.costo : 'Sin costo registrado.'));
+    return bloque;
+  }
+
+  const campoDiagnostico = crear('label', 'campo');
+  campoDiagnostico.append(crear('span', '', 'Diagnóstico (lo ve el cliente)'));
+  const diagnostico = crear('textarea');
+  diagnostico.rows = 3;
+  diagnostico.maxLength = 500;
+  diagnostico.placeholder = 'Por ejemplo: la fuente de poder falla y el disco tiene sectores dañados.';
+  diagnostico.value = orden.diagnostico || '';
+  campoDiagnostico.append(diagnostico);
+
+  const campoCosto = crear('label', 'campo');
+  campoCosto.append(crear('span', '', 'Costo en soles (opcional)'));
+  const costo = crear('input');
+  costo.type = 'text';
+  costo.inputMode = 'decimal';
+  costo.maxLength = 12;
+  costo.placeholder = 'Ejemplo: 120 o 120.50';
+  costo.value = orden.costo || '';
+  campoCosto.append(costo);
+
+  const guardar = crear('button', 'boton-secundario', 'Guardar diagnóstico y costo');
+  guardar.type = 'button';
+  guardar.addEventListener('click', async () => {
+    guardar.disabled = true;
+    try {
+      const resultado = await guardarDiagnosticoOrden(orden.codigo, diagnostico.value.trim(), costo.value.trim());
+      if (resultado.ok) {
+        // Se vuelve a abrir la ventana para mostrar lo guardado y refrescar la lista de fondo.
+        cerrarDialogo();
+        contexto.recargar();
+        abrirDetalleOrden(orden.codigo, contexto);
+        return;
+      }
+      avisar(mensajeDe(resultado, 'No se pudo guardar el diagnóstico.'));
+    } catch {
+      avisar('No hay conexión con el servidor. Inténtalo de nuevo.');
+    }
+    guardar.disabled = false;
+  });
+
+  bloque.append(campoDiagnostico, campoCosto, guardar);
+  return bloque;
 }
 
 // El selector de técnico con su botón (solo Administrador).

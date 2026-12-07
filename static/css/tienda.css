@@ -886,9 +886,19 @@ body.tn {
   gap: 7px;
 }
 
-.tn-ventana .opciones button {
-  font-size: 0.82rem;
-  padding: 6px 13px;
+.tn-ventana .opciones .op {
+  font-size: 0.85rem;
+  min-height: 40px;
+  padding-right: 15px;
+}
+
+.tn-ventana .opciones .op:not(:has(.op-ins)) {
+  padding-left: 15px;
+}
+
+.tn-ventana .opciones .op-ins {
+  width: 28px;
+  height: 28px;
 }
 
 /* La caja para escribir. */

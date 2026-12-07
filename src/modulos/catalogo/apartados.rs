@@ -188,3 +188,27 @@ mod pruebas {
         assert!(!esta_pendiente("VEN"));
     }
 }
+
+// Entrega todo un pedido (el cliente recogió todo con su código de retiro y pagó en tienda).
+pub async fn entregar_pedido(pool: &PgPool, usuario: &str, pedido: &str) -> Result<Gestion, sqlx::Error> {
+    repositorio::vencer_apartados(pool).await?;
+    if repositorio::entregar_pedido(pool, pedido, usuario).await? > 0 {
+        Ok(Gestion::Hecho)
+    } else {
+        Ok(Gestion::Invalido(
+            "Ese pedido ya no tiene apartados pendientes. Recarga la página.".to_string(),
+        ))
+    }
+}
+
+// Cancela todo un pedido: los productos vuelven al stock.
+pub async fn cancelar_pedido(pool: &PgPool, usuario: &str, pedido: &str) -> Result<Gestion, sqlx::Error> {
+    repositorio::vencer_apartados(pool).await?;
+    if repositorio::cancelar_pedido(pool, pedido, usuario).await? > 0 {
+        Ok(Gestion::Hecho)
+    } else {
+        Ok(Gestion::Invalido(
+            "Ese pedido ya no tiene apartados pendientes. Recarga la página.".to_string(),
+        ))
+    }
+}
